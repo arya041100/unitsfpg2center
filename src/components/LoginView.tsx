@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import {
   Lock,
   Mail,
@@ -128,7 +128,18 @@ export const LoginView: React.FC<LoginViewProps> = ({ onLogin, currentUser, onCl
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [isGoogleLoading, setIsGoogleLoading] = useState(false);
   const [googleStep, setGoogleStep] = useState<'popup' | 'sync'>('popup');
+  const [googleWaitSlow, setGoogleWaitSlow] = useState(false);
   const [isResetting, setIsResetting] = useState(false);
+  const googleAttemptRef = useRef(0);
+  const googleTimerRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (googleTimerRef.current) {
+        window.clearTimeout(googleTimerRef.current);
+      }
+    };
+  }, []);
 
   const switchMode = (nextMode: AuthMode) => {
     setMode(nextMode);
@@ -136,24 +147,65 @@ export const LoginView: React.FC<LoginViewProps> = ({ onLogin, currentUser, onCl
     setSuccessMessage('');
   };
 
+  const handleCancelGoogleWait = () => {
+    googleAttemptRef.current += 1;
+    if (googleTimerRef.current) {
+      window.clearTimeout(googleTimerRef.current);
+      googleTimerRef.current = null;
+    }
+    setIsGoogleLoading(false);
+    setGoogleWaitSlow(false);
+    setErrorMessage(
+      'Login Google dibatalkan. Izinkan popup browser jika diblokir, atau langsung masuk memakai Email & Kata Sandi di bawah.'
+    );
+  };
+
   const handleGoogleSignIn = async () => {
     setErrorMessage('');
     setSuccessMessage('');
     setGoogleStep('popup');
+    setGoogleWaitSlow(false);
     setIsGoogleLoading(true);
+    const attemptId = ++googleAttemptRef.current;
+
+    if (googleTimerRef.current) {
+      window.clearTimeout(googleTimerRef.current);
+    }
+    googleTimerRef.current = window.setTimeout(() => {
+      if (googleAttemptRef.current === attemptId) {
+        setGoogleWaitSlow(true);
+      }
+    }, 5000);
+
     try {
       const cred = await signInWithPopup(auth, googleProvider);
+      if (googleTimerRef.current) {
+        window.clearTimeout(googleTimerRef.current);
+        googleTimerRef.current = null;
+      }
+      if (googleAttemptRef.current !== attemptId) return;
+      setGoogleWaitSlow(false);
       setGoogleStep('sync');
       const fbUser = cred.user;
       const verifiedRole = await ensureUserProfile(fbUser);
+      if (googleAttemptRef.current !== attemptId) return;
       const displayName = fbUser.displayName || fbUser.email?.split('@')[0] || 'Pengguna SF PG2';
       const authUser = buildUserAuth(fbUser.uid, fbUser.email || displayName, displayName, verifiedRole);
       localStorage.setItem('sf_pg2_auth_user', JSON.stringify(authUser));
       onLogin(authUser);
     } catch (err: unknown) {
-      setErrorMessage(translateFirebaseAuthError(err));
+      if (googleTimerRef.current) {
+        window.clearTimeout(googleTimerRef.current);
+        googleTimerRef.current = null;
+      }
+      if (googleAttemptRef.current === attemptId) {
+        setErrorMessage(translateFirebaseAuthError(err));
+      }
     } finally {
-      setIsGoogleLoading(false);
+      if (googleAttemptRef.current === attemptId) {
+        setIsGoogleLoading(false);
+        setGoogleWaitSlow(false);
+      }
     }
   };
 
@@ -366,6 +418,22 @@ export const LoginView: React.FC<LoginViewProps> = ({ onLogin, currentUser, onCl
                   : 'Daftar Cepat dengan Google'}
             </span>
           </button>
+
+          {isGoogleLoading && googleWaitSlow && (
+            <div className="mt-2.5 p-2.5 rounded-xl bg-amber-50 border border-amber-200 text-amber-900 text-[11px] flex items-center justify-between gap-2 leading-relaxed">
+              <span>
+                Popup Google belum merespons. Cek jendela popup di belakang layar atau pakai{' '}
+                <strong>Email &amp; Kata Sandi</strong> di bawah.
+              </span>
+              <button
+                type="button"
+                onClick={handleCancelGoogleWait}
+                className="shrink-0 px-2.5 py-1 rounded-lg bg-amber-600 hover:bg-amber-700 text-white font-bold text-[11px] cursor-pointer transition"
+              >
+                Batalkan
+              </button>
+            </div>
+          )}
 
           <div className="my-3.5 flex items-center gap-3">
             <div className="flex-1 h-px bg-slate-200" />

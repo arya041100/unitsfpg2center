@@ -67,14 +67,10 @@ if (!self.define) {
     });
   };
 }
-define(['./workbox-7b16fee0'], (function (workbox) { 'use strict';
+define(['./workbox-afac4cd2'], (function (workbox) { 'use strict';
 
-  self.addEventListener('message', event => {
-    if (event.data && event.data.type === 'SKIP_WAITING') {
-      self.skipWaiting();
-    }
-  });
-
+  self.skipWaiting();
+  workbox.clientsClaim();
   /**
    * The precacheAndRoute() method efficiently caches and responds to
    * requests for URLs in the manifest.
@@ -94,7 +90,7 @@ define(['./workbox-7b16fee0'], (function (workbox) { 'use strict';
     "revision": "0f99b95607f873d9b1b07cd9ec3f1345"
   }, {
     "url": "index.html",
-    "revision": "faaa903b5266680ebeebebd2af54eddc"
+    "revision": "baea068ab50f9a695e33fb00bcfc41ad"
   }, {
     "url": "icon.svg",
     "revision": "08f1d1a0c4f62780a7d0dae4ff90ed65"
