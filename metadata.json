@@ -1,0 +1,8 @@
+{
+  "name": "Remix SF PG2 - Unit Readiness Center",
+  "description": "Sistem monitoring kesiapan unit operasional SF PG2 dengan data unit dan penugasan operator.",
+  "requestFramePermissions": [],
+  "majorCapabilities": [
+    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
+  ]
+}

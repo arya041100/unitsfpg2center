@@ -1,0 +1,322 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Profil pengguna aplikasi SF PG2 yang mendaftar/login via Email & Password atau Google Auth.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "email": { "type": "string", "format": "email", "maxLength": 200 },
+        "displayName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "role": {
+          "type": "string",
+          "enum": ["Admin SF PG2", "Admin", "KaSie SF PG2", "Kabag SF PG2", "Operator Lapangan"]
+        },
+        "department": { "type": "string", "maxLength": 120 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "email", "displayName", "role", "createdAt", "updatedAt"]
+    },
+    "AdminRecord": {
+      "title": "AdminRecord",
+      "description": "Penanda hak akses admin berdasarkan UID.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "email": { "type": "string", "format": "email", "maxLength": 200 },
+        "grantedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "email", "grantedAt"]
+    },
+    "Unit": {
+      "title": "Unit",
+      "description": "Data armada Boom Sprayer dan Boom Double SF PG2.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "workspaceId": { "type": "string", "enum": ["sf-pg2"] },
+        "ownerUid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "code": { "type": "string", "minLength": 1, "maxLength": 30 },
+        "badge": { "type": "string", "minLength": 1, "maxLength": 10 },
+        "badgeColor": { "type": "string", "maxLength": 50 },
+        "name": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "category": { "type": "string", "enum": ["Boom Sprayer", "Boom Double"] },
+        "personel": { "type": "string", "maxLength": 20 },
+        "operator": { "type": "string", "maxLength": 80 },
+        "operator1": { "type": "string", "maxLength": 80 },
+        "operator2": { "type": "string", "maxLength": 80 },
+        "mandor": { "type": "string", "maxLength": 80 },
+        "driver": { "type": "string", "maxLength": 80 },
+        "shift": { "type": "string", "maxLength": 60 },
+        "lastCheck": { "type": "string", "maxLength": 80 },
+        "progress": { "type": "number" },
+        "status": { "type": "string", "enum": ["Siap", "Perlu perhatian", "Belum siap"] },
+        "location": { "type": "string", "maxLength": 100 },
+        "fuelLevel": { "type": "string", "maxLength": 30 },
+        "pressureBar": { "type": "number" },
+        "engineHours": { "type": "string", "maxLength": 40 },
+        "notes": { "type": "string", "maxLength": 500 },
+        "damageDescription": { "type": "string", "maxLength": 1000 },
+        "damageImages": { "type": "array", "description": "Maks 4 gambar terkompresi" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "workspaceId", "ownerUid", "code", "badge", "name", "category", "status", "progress", "createdAt", "updatedAt"]
+    },
+    "Operator": {
+      "title": "Operator",
+      "description": "Data Crew Mandor lapangan SF PG2.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "workspaceId": { "type": "string", "enum": ["sf-pg2"] },
+        "ownerUid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "name": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "role": { "type": "string", "maxLength": 60 },
+        "assignedUnit": { "type": "string", "maxLength": 30 },
+        "phone": { "type": "string", "maxLength": 30 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "workspaceId", "ownerUid", "name", "role", "phone", "createdAt", "updatedAt"]
+    },
+    "Driver": {
+      "title": "Driver",
+      "description": "Data Crew Driver PG2 & SKT.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "workspaceId": { "type": "string", "enum": ["sf-pg2"] },
+        "ownerUid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "name": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "role": { "type": "string", "maxLength": 60 },
+        "assignedUnit": { "type": "string", "maxLength": 30 },
+        "phone": { "type": "string", "maxLength": 30 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "workspaceId", "ownerUid", "name", "role", "createdAt", "updatedAt"]
+    },
+    "RencanaKerja": {
+      "title": "RencanaKerja",
+      "description": "SPK dan Jadwal Rencana Kerja harian unit SF PG2.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "workspaceId": { "type": "string", "enum": ["sf-pg2"] },
+        "ownerUid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "unitCode": { "type": "string", "minLength": 1, "maxLength": 30 },
+        "unitName": { "type": "string", "maxLength": 120 },
+        "shift": { "type": "string", "maxLength": 60 },
+        "mandor": { "type": "string", "maxLength": 80 },
+        "driver": { "type": "string", "maxLength": 80 },
+        "targetHa": { "type": "number" },
+        "targetHaBruto": { "type": "number" },
+        "targetHaNetto": { "type": "number" },
+        "luasMode": { "type": "string", "enum": ["both", "bruto", "netto"] },
+        "items": { "type": "array", "description": "Maks 30 item rincian SPK" },
+        "lokasiList": { "type": "array" },
+        "plantationCode": { "type": "string", "maxLength": 30 },
+        "aktivitasList": { "type": "array" },
+        "tanggal": { "type": "string", "minLength": 1, "maxLength": 30 },
+        "monthKey": { "type": "string", "pattern": "^\\d{4}-\\d{2}$", "maxLength": 7 },
+        "catatan": { "type": "string", "maxLength": 600 },
+        "aktivitas": { "type": "string", "maxLength": 500 },
+        "aktivitasCode": { "type": "string", "maxLength": 40 },
+        "realisasiHa": { "type": "number" },
+        "realisasiHaBruto": { "type": "number" },
+        "realisasiHaNetto": { "type": "number" },
+        "status": { "type": "string", "maxLength": 40 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "workspaceId", "ownerUid", "unitCode", "unitName", "shift", "mandor", "driver", "targetHa", "tanggal", "items", "createdAt", "updatedAt"]
+    },
+    "RealisasiRecord": {
+      "title": "RealisasiRecord",
+      "description": "Catatan hasil realisasi kerja lapangan per tanggal dan lokasi.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "workspaceId": { "type": "string", "enum": ["sf-pg2"] },
+        "ownerUid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "lokasi": { "type": "string", "minLength": 1, "maxLength": 60 },
+        "aktivitas": { "type": "string", "minLength": 1, "maxLength": 160 },
+        "aktivitasCode": { "type": "string", "maxLength": 40 },
+        "tanggalRencana": { "type": "string", "minLength": 1, "maxLength": 30 },
+        "jamAplikasi": { "type": "string", "maxLength": 60 },
+        "grupJamAplikasi": { "type": "string", "maxLength": 60 },
+        "tanggalRealisasi": { "type": "string", "minLength": 1, "maxLength": 30 },
+        "monthKey": { "type": "string", "pattern": "^\\d{4}-\\d{2}$", "maxLength": 7 },
+        "luasHasil": { "type": "number" },
+        "unitCode": { "type": "string", "maxLength": 30 },
+        "keterangan": { "type": "string", "maxLength": 500 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "workspaceId", "ownerUid", "lokasi", "aktivitas", "tanggalRencana", "tanggalRealisasi", "luasHasil", "createdAt", "updatedAt"]
+    },
+    "DamageReport": {
+      "title": "DamageReport",
+      "description": "Laporan kerusakan teknis unit SF PG2.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "workspaceId": { "type": "string", "enum": ["sf-pg2"] },
+        "ownerUid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "unitId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "unitCode": { "type": "string", "minLength": 1, "maxLength": 30 },
+        "unitName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "personel": { "type": "string", "maxLength": 20 },
+        "shift": { "type": "string", "maxLength": 60 },
+        "reportedBy": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "category": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "severity": {
+          "type": "string",
+          "enum": ["Kritis (Stop Operasi)", "Sedang (Perlu Perbaikan)", "Ringan (Bisa Operasi)"]
+        },
+        "description": { "type": "string", "minLength": 1, "maxLength": 1200 },
+        "imageUrl": { "type": "string", "maxLength": 350000 },
+        "images": { "type": "array" },
+        "partNeeded": { "type": "string", "maxLength": 300 },
+        "status": {
+          "type": "string",
+          "enum": ["Menunggu Penanganan", "Dalam Perbaikan", "Selesai Diperbaiki"]
+        },
+        "dateReported": { "type": "string", "minLength": 1, "maxLength": 40 },
+        "monthKey": { "type": "string", "pattern": "^\\d{4}-\\d{2}$", "maxLength": 7 },
+        "actionTaken": { "type": "string", "maxLength": 600 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "workspaceId", "ownerUid", "unitId", "unitCode", "unitName", "shift", "reportedBy", "category", "severity", "description", "status", "dateReported", "createdAt", "updatedAt"]
+    },
+    "InspectionActivity": {
+      "title": "InspectionActivity",
+      "description": "Log aktivitas perubahan kesiapan unit dan operasional.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "workspaceId": { "type": "string", "enum": ["sf-pg2"] },
+        "ownerUid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "unitCode": { "type": "string", "minLength": 1, "maxLength": 30 },
+        "title": { "type": "string", "minLength": 1, "maxLength": 200 },
+        "timeAgo": { "type": "string", "maxLength": 50 },
+        "author": { "type": "string", "maxLength": 80 },
+        "type": { "type": "string", "enum": ["ready", "update", "warning"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "workspaceId", "ownerUid", "unitCode", "title", "type", "createdAt", "updatedAt"]
+    },
+    "MonthlySummary": {
+      "title": "MonthlySummary",
+      "description": "Pembaruan target & catatan operasional per bulan (YYYY-MM).",
+      "type": "object",
+      "properties": {
+        "monthKey": { "type": "string", "pattern": "^\\d{4}-\\d{2}$", "maxLength": 7 },
+        "workspaceId": { "type": "string", "enum": ["sf-pg2"] },
+        "ownerUid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "label": { "type": "string", "minLength": 1, "maxLength": 40 },
+        "targetBulananHa": { "type": "number" },
+        "targetForcingHa": { "type": "number" },
+        "statusBulan": { "type": "string", "enum": ["Aktif", "Tutup Buku"] },
+        "catatanBulan": { "type": "string", "maxLength": 800 },
+        "updatedBy": { "type": "string", "maxLength": 120 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["monthKey", "workspaceId", "ownerUid", "label", "targetBulananHa", "targetForcingHa", "statusBulan", "createdAt", "updatedAt"]
+    },
+    "HmRecord": {
+      "title": "HmRecord",
+      "description": "Catatan harian Input HM, Shift Siang/Malam, Jam Aplikasi, Keterangan, dan Posisi Unit.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "workspaceId": { "type": "string", "enum": ["sf-pg2"] },
+        "ownerUid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "tanggal": { "type": "string", "minLength": 1, "maxLength": 30 },
+        "monthKey": { "type": "string", "pattern": "^\\d{4}-\\d{2}$", "maxLength": 7 },
+        "unitCode": { "type": "string", "minLength": 1, "maxLength": 30 },
+        "unitDisplay": { "type": "string", "maxLength": 30 },
+        "siangRegRcn": { "type": "number" },
+        "siangRegReal": { "type": "number" },
+        "siangDriver": { "type": "string", "maxLength": 80 },
+        "siangHelper1": { "type": "string", "maxLength": 80 },
+        "siangHelper2": { "type": "string", "maxLength": 80 },
+        "malamRegRcn": { "type": "number" },
+        "malamRegReal": { "type": "number" },
+        "malamFcgRcn": { "type": "number" },
+        "malamFcgReal": { "type": "number" },
+        "malamDriver": { "type": "string", "maxLength": 80 },
+        "malamHelper1": { "type": "string", "maxLength": 80 },
+        "malamHelper2": { "type": "string", "maxLength": 80 },
+        "hmSiangAwal": { "type": "number" },
+        "hmSiangAkhir": { "type": "number" },
+        "hmMalamRegAwal": { "type": "number" },
+        "hmMalamRegAkhir": { "type": "number" },
+        "hmMalamFcgAwal": { "type": "number" },
+        "hmMalamFcgAkhir": { "type": "number" },
+        "jamSiangStart": { "type": "string", "maxLength": 20 },
+        "jamSiangFinish": { "type": "string", "maxLength": 20 },
+        "jamMalamStart": { "type": "string", "maxLength": 20 },
+        "jamMalamFinish": { "type": "string", "maxLength": 20 },
+        "ketSiang": { "type": "string", "maxLength": 80 },
+        "ketMalam": { "type": "string", "maxLength": 80 },
+        "posisiSiang": { "type": "string", "maxLength": 60 },
+        "posisiMalam": { "type": "string", "maxLength": 60 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "workspaceId", "ownerUid", "tanggal", "unitCode", "createdAt", "updatedAt"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "Profil pengguna dan peran akses (PII terisolasi per user/admin)"
+    },
+    "/admins/{userId}": {
+      "schema": { "$ref": "#/entities/AdminRecord" },
+      "description": "Daftar UID admin resmi"
+    },
+    "/units/{unitId}": {
+      "schema": { "$ref": "#/entities/Unit" },
+      "description": "Master dan status kesiapan unit Boom Sprayer & Boom Double SF PG2"
+    },
+    "/operators/{operatorId}": {
+      "schema": { "$ref": "#/entities/Operator" },
+      "description": "Daftar Crew Mandor SF PG2"
+    },
+    "/drivers/{driverId}": {
+      "schema": { "$ref": "#/entities/Driver" },
+      "description": "Daftar Crew Driver SF PG2 & SKT"
+    },
+    "/rencanaKerja/{rencanaId}": {
+      "schema": { "$ref": "#/entities/RencanaKerja" },
+      "description": "Jadwal Rencana Kerja harian & bulanan"
+    },
+    "/realisasi/{realisasiId}": {
+      "schema": { "$ref": "#/entities/RealisasiRecord" },
+      "description": "Data Realisasi Kerja harian & bulanan"
+    },
+    "/damageReports/{reportId}": {
+      "schema": { "$ref": "#/entities/DamageReport" },
+      "description": "Laporan kerusakan teknis unit"
+    },
+    "/activities/{activityId}": {
+      "schema": { "$ref": "#/entities/InspectionActivity" },
+      "description": "Log pembaruan aktivitas unit"
+    },
+    "/monthlySummaries/{monthKey}": {
+      "schema": { "$ref": "#/entities/MonthlySummary" },
+      "description": "Target, status, dan catatan operasional bulanan yang dapat diperbarui tiap bulan"
+    },
+    "/hmRecords/{hmId}": {
+      "schema": { "$ref": "#/entities/HmRecord" },
+      "description": "Catatan Input HM & Real HM harian per unit dan shift"
+    }
+  }
+}

@@ -1,0 +1,610 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // 1. Global Safety Net: Default-Deny Catch-All
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // 2. Reusable Hardened Primitives
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isValidMonthKey(key) {
+      return key is string && key.size() == 7 && key.matches('^\\d{4}-\\d{2}$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    // Admin requires either verified primary admin email OR explicit entry in /admins/{uid}
+    function isAdmin() {
+      return isSignedIn() && (
+        (request.auth.token.email_verified == true && request.auth.token.email == 'Arya041100@gmail.com') ||
+        exists(/databases/$(database)/documents/admins/$(request.auth.uid))
+      );
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function isWorkspaceDoc(data) {
+      return data.workspaceId == 'sf-pg2';
+    }
+
+    function isValidOptionalString(data, field, maxLen) {
+      return !(field in data) || (data[field] is string && data[field].size() <= maxLen);
+    }
+
+    function isValidOptionalNumber(data, field) {
+      return !(field in data) || data[field] is number;
+    }
+
+    // 3. Entity Validation Blueprints
+    function isValidUserProfile(data, userId) {
+      return data.keys().hasAll(['uid', 'email', 'displayName', 'role', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['uid', 'email', 'displayName', 'role', 'department', 'createdAt', 'updatedAt'])
+        && data.uid is string && data.uid == userId && data.uid.size() >= 1 && data.uid.size() <= 128
+        && data.email is string && data.email.size() >= 3 && data.email.size() <= 200
+        && data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 120
+        && data.role in ['Admin SF PG2', 'Admin', 'KaSie SF PG2', 'Kabag SF PG2', 'Operator Lapangan']
+        && isValidOptionalString(data, 'department', 120)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidAdminRecord(data, userId) {
+      return data.keys().hasAll(['uid', 'email', 'grantedAt'])
+        && data.keys().hasOnly(['uid', 'email', 'grantedAt'])
+        && data.uid is string && data.uid == userId && data.uid.size() <= 128
+        && data.email is string && data.email.size() <= 200
+        && data.grantedAt is timestamp;
+    }
+
+    function isValidUnit(data, unitId) {
+      return data.keys().hasAll(['id', 'workspaceId', 'ownerUid', 'code', 'badge', 'name', 'category', 'status', 'progress', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly([
+          'id', 'workspaceId', 'ownerUid', 'code', 'badge', 'badgeColor', 'name', 'category',
+          'personel', 'operator', 'operator1', 'operator2', 'mandor', 'driver', 'shift',
+          'lastCheck', 'progress', 'status', 'location', 'fuelLevel', 'pressureBar',
+          'engineHours', 'notes', 'damageDescription', 'damageImages', 'createdAt', 'updatedAt'
+        ])
+        && data.id is string && data.id == unitId && data.id.size() <= 128
+        && data.workspaceId == 'sf-pg2'
+        && data.ownerUid is string && data.ownerUid.size() >= 1 && data.ownerUid.size() <= 128
+        && data.code is string && data.code.size() >= 1 && data.code.size() <= 30
+        && data.badge is string && data.badge.size() >= 1 && data.badge.size() <= 10
+        && isValidOptionalString(data, 'badgeColor', 50)
+        && data.name is string && data.name.size() >= 1 && data.name.size() <= 120
+        && data.category in ['Boom Sprayer', 'Boom Double']
+        && isValidOptionalString(data, 'personel', 20)
+        && isValidOptionalString(data, 'operator', 80)
+        && isValidOptionalString(data, 'operator1', 80)
+        && isValidOptionalString(data, 'operator2', 80)
+        && isValidOptionalString(data, 'mandor', 80)
+        && isValidOptionalString(data, 'driver', 80)
+        && isValidOptionalString(data, 'shift', 60)
+        && isValidOptionalString(data, 'lastCheck', 80)
+        && data.progress is number && data.progress >= 0 && data.progress <= 100
+        && data.status in ['Siap', 'Perlu perhatian', 'Belum siap']
+        && isValidOptionalString(data, 'location', 100)
+        && isValidOptionalString(data, 'fuelLevel', 30)
+        && isValidOptionalNumber(data, 'pressureBar')
+        && isValidOptionalString(data, 'engineHours', 40)
+        && isValidOptionalString(data, 'notes', 500)
+        && isValidOptionalString(data, 'damageDescription', 1000)
+        && (!('damageImages' in data) || (data.damageImages is list && data.damageImages.size() <= 4 && (data.damageImages.size() == 0 || data.damageImages[0] is string)))
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidOperator(data, opId) {
+      return data.keys().hasAll(['id', 'workspaceId', 'ownerUid', 'name', 'role', 'phone', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['id', 'workspaceId', 'ownerUid', 'name', 'role', 'assignedUnit', 'phone', 'createdAt', 'updatedAt'])
+        && data.id is string && data.id == opId && data.id.size() <= 128
+        && data.workspaceId == 'sf-pg2'
+        && data.ownerUid is string && data.ownerUid.size() >= 1 && data.ownerUid.size() <= 128
+        && data.name is string && data.name.size() >= 1 && data.name.size() <= 80
+        && data.role is string && data.role.size() >= 1 && data.role.size() <= 60
+        && isValidOptionalString(data, 'assignedUnit', 30)
+        && data.phone is string && data.phone.size() <= 30
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidDriver(data, drvId) {
+      return data.keys().hasAll(['id', 'workspaceId', 'ownerUid', 'name', 'role', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['id', 'workspaceId', 'ownerUid', 'name', 'role', 'assignedUnit', 'phone', 'createdAt', 'updatedAt'])
+        && data.id is string && data.id == drvId && data.id.size() <= 128
+        && data.workspaceId == 'sf-pg2'
+        && data.ownerUid is string && data.ownerUid.size() >= 1 && data.ownerUid.size() <= 128
+        && data.name is string && data.name.size() >= 1 && data.name.size() <= 80
+        && data.role is string && data.role.size() >= 1 && data.role.size() <= 60
+        && isValidOptionalString(data, 'assignedUnit', 30)
+        && isValidOptionalString(data, 'phone', 30)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidRencanaKerja(data, rencanaId) {
+      return data.keys().hasAll(['id', 'workspaceId', 'ownerUid', 'unitCode', 'unitName', 'shift', 'mandor', 'driver', 'targetHa', 'tanggal', 'items', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly([
+          'id', 'workspaceId', 'ownerUid', 'unitCode', 'unitName', 'shift', 'mandor', 'driver',
+          'targetHa', 'targetHaBruto', 'targetHaNetto', 'luasMode', 'items', 'lokasiList',
+          'plantationCode', 'aktivitasList', 'tanggal', 'monthKey', 'catatan', 'aktivitas',
+          'aktivitasCode', 'realisasiHa', 'realisasiHaBruto', 'realisasiHaNetto', 'status',
+          'createdAt', 'updatedAt'
+        ])
+        && data.id is string && data.id == rencanaId && data.id.size() <= 128
+        && data.workspaceId == 'sf-pg2'
+        && data.ownerUid is string && data.ownerUid.size() >= 1 && data.ownerUid.size() <= 128
+        && data.unitCode is string && data.unitCode.size() >= 1 && data.unitCode.size() <= 30
+        && data.unitName is string && data.unitName.size() <= 120
+        && data.shift is string && data.shift.size() <= 60
+        && data.mandor is string && data.mandor.size() <= 80
+        && data.driver is string && data.driver.size() <= 80
+        && data.targetHa is number && data.targetHa >= 0
+        && isValidOptionalNumber(data, 'targetHaBruto')
+        && isValidOptionalNumber(data, 'targetHaNetto')
+        && (!('luasMode' in data) || data.luasMode in ['both', 'bruto', 'netto'])
+        && data.items is list && data.items.size() <= 30 && (data.items.size() == 0 || data.items[0] is map)
+        && (!('lokasiList' in data) || (data.lokasiList is list && data.lokasiList.size() <= 30 && (data.lokasiList.size() == 0 || data.lokasiList[0] is string)))
+        && isValidOptionalString(data, 'plantationCode', 30)
+        && (!('aktivitasList' in data) || (data.aktivitasList is list && data.aktivitasList.size() <= 30 && (data.aktivitasList.size() == 0 || data.aktivitasList[0] is map)))
+        && data.tanggal is string && data.tanggal.size() >= 1 && data.tanggal.size() <= 30
+        && (!('monthKey' in data) || isValidMonthKey(data.monthKey))
+        && isValidOptionalString(data, 'catatan', 600)
+        && isValidOptionalString(data, 'aktivitas', 500)
+        && isValidOptionalString(data, 'aktivitasCode', 40)
+        && isValidOptionalNumber(data, 'realisasiHa')
+        && isValidOptionalNumber(data, 'realisasiHaBruto')
+        && isValidOptionalNumber(data, 'realisasiHaNetto')
+        && isValidOptionalString(data, 'status', 40)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidRealisasi(data, realId) {
+      return data.keys().hasAll(['id', 'workspaceId', 'ownerUid', 'lokasi', 'aktivitas', 'tanggalRencana', 'tanggalRealisasi', 'luasHasil', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly([
+          'id', 'workspaceId', 'ownerUid', 'lokasi', 'aktivitas', 'aktivitasCode',
+          'tanggalRencana', 'jamAplikasi', 'grupJamAplikasi', 'tanggalRealisasi',
+          'monthKey', 'luasHasil', 'unitCode', 'keterangan', 'createdAt', 'updatedAt'
+        ])
+        && data.id is string && data.id == realId && data.id.size() <= 128
+        && data.workspaceId == 'sf-pg2'
+        && data.ownerUid is string && data.ownerUid.size() >= 1 && data.ownerUid.size() <= 128
+        && data.lokasi is string && data.lokasi.size() >= 1 && data.lokasi.size() <= 60
+        && data.aktivitas is string && data.aktivitas.size() >= 1 && data.aktivitas.size() <= 160
+        && isValidOptionalString(data, 'aktivitasCode', 40)
+        && data.tanggalRencana is string && data.tanggalRencana.size() >= 1 && data.tanggalRencana.size() <= 30
+        && isValidOptionalString(data, 'jamAplikasi', 60)
+        && isValidOptionalString(data, 'grupJamAplikasi', 60)
+        && data.tanggalRealisasi is string && data.tanggalRealisasi.size() >= 1 && data.tanggalRealisasi.size() <= 30
+        && (!('monthKey' in data) || isValidMonthKey(data.monthKey))
+        && data.luasHasil is number && data.luasHasil >= 0
+        && isValidOptionalString(data, 'unitCode', 30)
+        && isValidOptionalString(data, 'keterangan', 500)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidDamageReport(data, reportId) {
+      return data.keys().hasAll(['id', 'workspaceId', 'ownerUid', 'unitId', 'unitCode', 'unitName', 'shift', 'reportedBy', 'category', 'severity', 'description', 'status', 'dateReported', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly([
+          'id', 'workspaceId', 'ownerUid', 'unitId', 'unitCode', 'unitName', 'personel',
+          'shift', 'reportedBy', 'category', 'severity', 'description', 'imageUrl', 'images',
+          'partNeeded', 'status', 'dateReported', 'monthKey', 'actionTaken', 'createdAt', 'updatedAt'
+        ])
+        && data.id is string && data.id == reportId && data.id.size() <= 128
+        && data.workspaceId == 'sf-pg2'
+        && data.ownerUid is string && data.ownerUid.size() >= 1 && data.ownerUid.size() <= 128
+        && data.unitId is string && data.unitId.size() >= 1 && data.unitId.size() <= 128
+        && data.unitCode is string && data.unitCode.size() >= 1 && data.unitCode.size() <= 30
+        && data.unitName is string && data.unitName.size() >= 1 && data.unitName.size() <= 120
+        && isValidOptionalString(data, 'personel', 20)
+        && data.shift is string && data.shift.size() <= 60
+        && data.reportedBy is string && data.reportedBy.size() >= 1 && data.reportedBy.size() <= 80
+        && data.category is string && data.category.size() >= 1 && data.category.size() <= 80
+        && data.severity in ['Kritis (Stop Operasi)', 'Sedang (Perlu Perbaikan)', 'Ringan (Bisa Operasi)']
+        && data.description is string && data.description.size() >= 1 && data.description.size() <= 1200
+        && isValidOptionalString(data, 'imageUrl', 350000)
+        && (!('images' in data) || (data.images is list && data.images.size() <= 4 && (data.images.size() == 0 || data.images[0] is string)))
+        && isValidOptionalString(data, 'partNeeded', 300)
+        && data.status in ['Menunggu Penanganan', 'Dalam Perbaikan', 'Selesai Diperbaiki']
+        && data.dateReported is string && data.dateReported.size() >= 1 && data.dateReported.size() <= 40
+        && (!('monthKey' in data) || isValidMonthKey(data.monthKey))
+        && isValidOptionalString(data, 'actionTaken', 600)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidActivity(data, actId) {
+      return data.keys().hasAll(['id', 'workspaceId', 'ownerUid', 'unitCode', 'title', 'type', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['id', 'workspaceId', 'ownerUid', 'unitCode', 'title', 'timeAgo', 'author', 'type', 'createdAt', 'updatedAt'])
+        && data.id is string && data.id == actId && data.id.size() <= 128
+        && data.workspaceId == 'sf-pg2'
+        && data.ownerUid is string && data.ownerUid.size() >= 1 && data.ownerUid.size() <= 128
+        && data.unitCode is string && data.unitCode.size() >= 1 && data.unitCode.size() <= 30
+        && data.title is string && data.title.size() >= 1 && data.title.size() <= 200
+        && isValidOptionalString(data, 'timeAgo', 50)
+        && isValidOptionalString(data, 'author', 80)
+        && data.type in ['ready', 'update', 'warning']
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidMonthlySummary(data, mKey) {
+      return data.keys().hasAll(['monthKey', 'workspaceId', 'ownerUid', 'label', 'targetBulananHa', 'targetForcingHa', 'statusBulan', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['monthKey', 'workspaceId', 'ownerUid', 'label', 'targetBulananHa', 'targetForcingHa', 'statusBulan', 'catatanBulan', 'updatedBy', 'createdAt', 'updatedAt'])
+        && data.monthKey is string && data.monthKey == mKey && isValidMonthKey(data.monthKey)
+        && data.workspaceId == 'sf-pg2'
+        && data.ownerUid is string && data.ownerUid.size() >= 1 && data.ownerUid.size() <= 128
+        && data.label is string && data.label.size() >= 1 && data.label.size() <= 40
+        && data.targetBulananHa is number && data.targetBulananHa >= 0
+        && data.targetForcingHa is number && data.targetForcingHa >= 0
+        && data.statusBulan in ['Aktif', 'Tutup Buku']
+        && isValidOptionalString(data, 'catatanBulan', 800)
+        && isValidOptionalString(data, 'updatedBy', 120)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidHmRecord(data, hmId) {
+      return data.keys().hasAll(['id', 'workspaceId', 'ownerUid', 'tanggal', 'unitCode', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly([
+          'id', 'workspaceId', 'ownerUid', 'tanggal', 'monthKey', 'unitCode', 'unitDisplay',
+          'siangRegRcn', 'siangRegReal', 'siangDriver', 'siangHelper1', 'siangHelper2',
+          'malamRegRcn', 'malamRegReal', 'malamFcgRcn', 'malamFcgReal', 'malamDriver', 'malamHelper1', 'malamHelper2',
+          'hmSiangAwal', 'hmSiangAkhir', 'hmMalamRegAwal', 'hmMalamRegAkhir', 'hmMalamFcgAwal', 'hmMalamFcgAkhir',
+          'jamSiangStart', 'jamSiangFinish', 'jamMalamStart', 'jamMalamFinish',
+          'ketSiang', 'ketMalam', 'posisiSiang', 'posisiMalam',
+          'createdAt', 'updatedAt'
+        ])
+        && data.id is string && data.id == hmId && data.id.size() <= 128
+        && data.workspaceId == 'sf-pg2'
+        && data.ownerUid is string && data.ownerUid.size() >= 1 && data.ownerUid.size() <= 128
+        && data.tanggal is string && data.tanggal.size() >= 1 && data.tanggal.size() <= 30
+        && (!('monthKey' in data) || isValidMonthKey(data.monthKey))
+        && data.unitCode is string && data.unitCode.size() >= 1 && data.unitCode.size() <= 30
+        && isValidOptionalString(data, 'unitDisplay', 30)
+        && isValidOptionalNumber(data, 'siangRegRcn')
+        && isValidOptionalNumber(data, 'siangRegReal')
+        && isValidOptionalString(data, 'siangDriver', 80)
+        && isValidOptionalString(data, 'siangHelper1', 80)
+        && isValidOptionalString(data, 'siangHelper2', 80)
+        && isValidOptionalNumber(data, 'malamRegRcn')
+        && isValidOptionalNumber(data, 'malamRegReal')
+        && isValidOptionalNumber(data, 'malamFcgRcn')
+        && isValidOptionalNumber(data, 'malamFcgReal')
+        && isValidOptionalString(data, 'malamDriver', 80)
+        && isValidOptionalString(data, 'malamHelper1', 80)
+        && isValidOptionalString(data, 'malamHelper2', 80)
+        && isValidOptionalNumber(data, 'hmSiangAwal')
+        && isValidOptionalNumber(data, 'hmSiangAkhir')
+        && isValidOptionalNumber(data, 'hmMalamRegAwal')
+        && isValidOptionalNumber(data, 'hmMalamRegAkhir')
+        && isValidOptionalNumber(data, 'hmMalamFcgAwal')
+        && isValidOptionalNumber(data, 'hmMalamFcgAkhir')
+        && isValidOptionalString(data, 'jamSiangStart', 20)
+        && isValidOptionalString(data, 'jamSiangFinish', 20)
+        && isValidOptionalString(data, 'jamMalamStart', 20)
+        && isValidOptionalString(data, 'jamMalamFinish', 20)
+        && isValidOptionalString(data, 'ketSiang', 80)
+        && isValidOptionalString(data, 'ketMalam', 80)
+        && isValidOptionalString(data, 'posisiSiang', 60)
+        && isValidOptionalString(data, 'posisiMalam', 60)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    // 4. Connection Health Check (read-only ping)
+    match /test/connection {
+      allow get: if true;
+      allow list, write: if false;
+    }
+
+    // 5. User Profiles (PII Isolated - Supports Email/Password Registration & Google Sign-In)
+    match /users/{userId} {
+      allow get: if isValidId(userId) && (isOwner(userId) || isAdmin());
+      allow list: if isAdmin() || (isSignedIn() && existing().uid == request.auth.uid);
+
+      allow create: if isValidId(userId)
+        && isOwner(userId)
+        && isValidUserProfile(incoming(), userId)
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && (isAdmin() || incoming().role != 'Admin SF PG2');
+
+      allow update: if isValidId(userId)
+        && isSignedIn()
+        && isValidUserProfile(incoming(), userId)
+        && incoming().createdAt == existing().createdAt
+        && incoming().uid == existing().uid
+        && incoming().updatedAt == request.time
+        && (
+          isAdmin() ||
+          (isOwner(userId)
+            && incoming().role == existing().role
+            && incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'department', 'updatedAt']))
+        );
+
+      allow delete: if isValidId(userId) && isAdmin();
+    }
+
+    // 6. Admins Directory
+    match /admins/{userId} {
+      allow get: if isValidId(userId) && (isOwner(userId) || isAdmin());
+      allow list: if isAdmin();
+      allow create, update: if isValidId(userId)
+        && isAdmin()
+        && isValidAdminRecord(incoming(), userId)
+        && incoming().grantedAt == request.time;
+      allow delete: if isValidId(userId) && isAdmin();
+    }
+
+    // 7. Units Collection (Shared SF PG2 Workspace)
+    match /units/{unitId} {
+      allow get: if isValidId(unitId) && isSignedIn() && isWorkspaceDoc(existing());
+      allow list: if isSignedIn() && isWorkspaceDoc(existing());
+
+      allow create: if isValidId(unitId)
+        && isSignedIn()
+        && isValidUnit(incoming(), unitId)
+        && incoming().ownerUid == request.auth.uid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+
+      allow update: if isValidId(unitId)
+        && isSignedIn()
+        && isWorkspaceDoc(existing())
+        && isValidUnit(incoming(), unitId)
+        && incoming().createdAt == existing().createdAt
+        && incoming().ownerUid == existing().ownerUid
+        && incoming().updatedAt == request.time
+        && (
+          isAdmin() ||
+          incoming().diff(existing()).affectedKeys().hasOnly([
+            'code', 'badge', 'badgeColor', 'name', 'category',
+            'personel', 'operator', 'operator1', 'operator2', 'mandor', 'driver',
+            'shift', 'lastCheck', 'progress', 'status', 'location', 'fuelLevel',
+            'pressureBar', 'engineHours', 'notes', 'damageDescription', 'damageImages', 'updatedAt'
+          ])
+        );
+
+      allow delete: if isValidId(unitId) && isAdmin();
+    }
+
+    // 8. Crew Mandors Collection
+    match /operators/{operatorId} {
+      allow get: if isValidId(operatorId) && isSignedIn() && isWorkspaceDoc(existing());
+      allow list: if isSignedIn() && isWorkspaceDoc(existing());
+
+      allow create: if isValidId(operatorId)
+        && isSignedIn()
+        && isValidOperator(incoming(), operatorId)
+        && incoming().ownerUid == request.auth.uid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+
+      allow update: if isValidId(operatorId)
+        && isSignedIn()
+        && isWorkspaceDoc(existing())
+        && isValidOperator(incoming(), operatorId)
+        && incoming().createdAt == existing().createdAt
+        && incoming().ownerUid == existing().ownerUid
+        && incoming().updatedAt == request.time
+        && (isAdmin() || incoming().diff(existing()).affectedKeys().hasOnly(['assignedUnit', 'phone', 'updatedAt']));
+
+      allow delete: if isValidId(operatorId) && isAdmin();
+    }
+
+    // 9. Crew Drivers Collection
+    match /drivers/{driverId} {
+      allow get: if isValidId(driverId) && isSignedIn() && isWorkspaceDoc(existing());
+      allow list: if isSignedIn() && isWorkspaceDoc(existing());
+
+      allow create: if isValidId(driverId)
+        && isSignedIn()
+        && isValidDriver(incoming(), driverId)
+        && incoming().ownerUid == request.auth.uid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+
+      allow update: if isValidId(driverId)
+        && isSignedIn()
+        && isWorkspaceDoc(existing())
+        && isValidDriver(incoming(), driverId)
+        && incoming().createdAt == existing().createdAt
+        && incoming().ownerUid == existing().ownerUid
+        && incoming().updatedAt == request.time
+        && (isAdmin() || incoming().diff(existing()).affectedKeys().hasOnly(['assignedUnit', 'phone', 'updatedAt']));
+
+      allow delete: if isValidId(driverId) && isAdmin();
+    }
+
+    // 10. Rencana Kerja Collection (Collaborative Cross-Device Sync)
+    match /rencanaKerja/{rencanaId} {
+      allow get: if isValidId(rencanaId) && isSignedIn() && isWorkspaceDoc(existing());
+      allow list: if isSignedIn() && isWorkspaceDoc(existing());
+
+      allow create: if isValidId(rencanaId)
+        && isSignedIn()
+        && isValidRencanaKerja(incoming(), rencanaId)
+        && incoming().ownerUid == request.auth.uid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+
+      allow update: if isValidId(rencanaId)
+        && isSignedIn()
+        && isWorkspaceDoc(existing())
+        && isValidRencanaKerja(incoming(), rencanaId)
+        && incoming().createdAt == existing().createdAt
+        && incoming().ownerUid == existing().ownerUid
+        && incoming().updatedAt == request.time
+        && (
+          isAdmin() ||
+          incoming().diff(existing()).affectedKeys().hasOnly([
+            'unitCode', 'unitName', 'shift', 'mandor', 'driver', 'targetHa', 'targetHaBruto',
+            'targetHaNetto', 'luasMode', 'items', 'lokasiList', 'plantationCode', 'aktivitasList',
+            'tanggal', 'monthKey', 'catatan', 'aktivitas', 'aktivitasCode', 'realisasiHa',
+            'realisasiHaBruto', 'realisasiHaNetto', 'status', 'updatedAt'
+          ])
+        );
+
+      allow delete: if isValidId(rencanaId) && isSignedIn() && isWorkspaceDoc(existing());
+    }
+
+    // 11. Realisasi Collection (Collaborative Cross-Device Sync)
+    match /realisasi/{realId} {
+      allow get: if isValidId(realId) && isSignedIn() && isWorkspaceDoc(existing());
+      allow list: if isSignedIn() && isWorkspaceDoc(existing());
+
+      allow create: if isValidId(realId)
+        && isSignedIn()
+        && isValidRealisasi(incoming(), realId)
+        && incoming().ownerUid == request.auth.uid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+
+      allow update: if isValidId(realId)
+        && isSignedIn()
+        && isWorkspaceDoc(existing())
+        && isValidRealisasi(incoming(), realId)
+        && incoming().createdAt == existing().createdAt
+        && incoming().ownerUid == existing().ownerUid
+        && incoming().updatedAt == request.time
+        && (
+          isAdmin() ||
+          incoming().diff(existing()).affectedKeys().hasOnly([
+            'lokasi', 'aktivitas', 'aktivitasCode', 'tanggalRencana', 'jamAplikasi',
+            'grupJamAplikasi', 'tanggalRealisasi', 'monthKey', 'luasHasil', 'unitCode', 'keterangan', 'updatedAt'
+          ])
+        );
+
+      allow delete: if isValidId(realId) && isSignedIn() && isWorkspaceDoc(existing());
+    }
+
+    // 12. Damage Reports Collection (Collaborative Cross-Device Sync)
+    match /damageReports/{reportId} {
+      allow get: if isValidId(reportId) && isSignedIn() && isWorkspaceDoc(existing());
+      allow list: if isSignedIn() && isWorkspaceDoc(existing());
+
+      allow create: if isValidId(reportId)
+        && isSignedIn()
+        && isValidDamageReport(incoming(), reportId)
+        && incoming().ownerUid == request.auth.uid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+
+      allow update: if isValidId(reportId)
+        && isSignedIn()
+        && isWorkspaceDoc(existing())
+        && isValidDamageReport(incoming(), reportId)
+        && incoming().createdAt == existing().createdAt
+        && incoming().ownerUid == existing().ownerUid
+        && incoming().updatedAt == request.time
+        && (
+          isAdmin() ||
+          (existing().status != 'Selesai Diperbaiki'
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'unitId', 'unitCode', 'unitName', 'personel', 'shift', 'reportedBy',
+              'category', 'severity', 'description', 'imageUrl', 'images',
+              'partNeeded', 'status', 'dateReported', 'monthKey', 'actionTaken', 'updatedAt'
+            ]))
+        );
+
+      allow delete: if isValidId(reportId) && isSignedIn() && isWorkspaceDoc(existing());
+    }
+
+    // 13. Activities Log Collection
+    match /activities/{actId} {
+      allow get: if isValidId(actId) && isSignedIn() && isWorkspaceDoc(existing());
+      allow list: if isSignedIn() && isWorkspaceDoc(existing());
+
+      allow create: if isValidId(actId)
+        && isSignedIn()
+        && isValidActivity(incoming(), actId)
+        && incoming().ownerUid == request.auth.uid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+
+      allow update: if false;
+      allow delete: if isValidId(actId) && isAdmin();
+    }
+
+    // 14. Monthly Summaries Collection (Updated each month)
+    match /monthlySummaries/{monthKey} {
+      allow get: if isValidMonthKey(monthKey) && isSignedIn() && isWorkspaceDoc(existing());
+      allow list: if isSignedIn() && isWorkspaceDoc(existing());
+
+      allow create: if isValidMonthKey(monthKey)
+        && isSignedIn()
+        && isValidMonthlySummary(incoming(), monthKey)
+        && incoming().ownerUid == request.auth.uid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+
+      allow update: if isValidMonthKey(monthKey)
+        && isSignedIn()
+        && isWorkspaceDoc(existing())
+        && isValidMonthlySummary(incoming(), monthKey)
+        && incoming().createdAt == existing().createdAt
+        && incoming().ownerUid == existing().ownerUid
+        && incoming().updatedAt == request.time
+        && (
+          isAdmin() ||
+          (existing().statusBulan != 'Tutup Buku' && incoming().diff(existing()).affectedKeys().hasOnly([
+            'label', 'targetBulananHa', 'targetForcingHa', 'statusBulan', 'catatanBulan', 'updatedBy', 'updatedAt'
+          ]))
+        );
+
+      allow delete: if isValidMonthKey(monthKey) && isAdmin();
+    }
+
+    // 15. Input HM & Real HM Collection (Collaborative Cross-Device Sync)
+    match /hmRecords/{hmId} {
+      allow get: if isValidId(hmId) && isSignedIn() && isWorkspaceDoc(existing());
+      allow list: if isSignedIn() && isWorkspaceDoc(existing());
+
+      allow create: if isValidId(hmId)
+        && isSignedIn()
+        && isValidHmRecord(incoming(), hmId)
+        && incoming().ownerUid == request.auth.uid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+
+      allow update: if isValidId(hmId)
+        && isSignedIn()
+        && isWorkspaceDoc(existing())
+        && isValidHmRecord(incoming(), hmId)
+        && incoming().createdAt == existing().createdAt
+        && incoming().ownerUid == existing().ownerUid
+        && incoming().updatedAt == request.time
+        && (
+          isAdmin() ||
+          incoming().diff(existing()).affectedKeys().hasOnly([
+            'tanggal', 'monthKey', 'unitCode', 'unitDisplay',
+            'siangRegRcn', 'siangRegReal', 'siangDriver', 'siangHelper1', 'siangHelper2',
+            'malamRegRcn', 'malamRegReal', 'malamFcgRcn', 'malamFcgReal', 'malamDriver', 'malamHelper1', 'malamHelper2',
+            'hmSiangAwal', 'hmSiangAkhir', 'hmMalamRegAwal', 'hmMalamRegAkhir', 'hmMalamFcgAwal', 'hmMalamFcgAkhir',
+            'jamSiangStart', 'jamSiangFinish', 'jamMalamStart', 'jamMalamFinish',
+            'ketSiang', 'ketMalam', 'posisiSiang', 'posisiMalam', 'updatedAt'
+          ])
+        );
+
+      allow delete: if isValidId(hmId) && isSignedIn() && isWorkspaceDoc(existing());
+    }
+  }
+}
