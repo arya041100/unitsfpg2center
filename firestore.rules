@@ -30,7 +30,9 @@ service cloud.firestore {
     // Admin requires either verified primary admin email OR explicit entry in /admins/{uid}
     function isAdmin() {
       return isSignedIn() && (
-        (request.auth.token.email_verified == true && request.auth.token.email == 'Arya041100@gmail.com') ||
+        (request.auth.token.email_verified == true &&
+          request.auth.token.email is string &&
+          request.auth.token.email.lower() == 'arya041100@gmail.com') ||
         exists(/databases/$(database)/documents/admins/$(request.auth.uid))
       );
     }
@@ -356,7 +358,7 @@ service cloud.firestore {
 
     // 7. Units Collection (Shared SF PG2 Workspace)
     match /units/{unitId} {
-      allow get: if isValidId(unitId) && isSignedIn() && isWorkspaceDoc(existing());
+      allow get: if isValidId(unitId) && isSignedIn() && (resource == null || isWorkspaceDoc(existing()));
       allow list: if isSignedIn() && isWorkspaceDoc(existing());
 
       allow create: if isValidId(unitId)
@@ -388,7 +390,7 @@ service cloud.firestore {
 
     // 8. Crew Mandors Collection
     match /operators/{operatorId} {
-      allow get: if isValidId(operatorId) && isSignedIn() && isWorkspaceDoc(existing());
+      allow get: if isValidId(operatorId) && isSignedIn() && (resource == null || isWorkspaceDoc(existing()));
       allow list: if isSignedIn() && isWorkspaceDoc(existing());
 
       allow create: if isValidId(operatorId)
@@ -412,7 +414,7 @@ service cloud.firestore {
 
     // 9. Crew Drivers Collection
     match /drivers/{driverId} {
-      allow get: if isValidId(driverId) && isSignedIn() && isWorkspaceDoc(existing());
+      allow get: if isValidId(driverId) && isSignedIn() && (resource == null || isWorkspaceDoc(existing()));
       allow list: if isSignedIn() && isWorkspaceDoc(existing());
 
       allow create: if isValidId(driverId)
@@ -436,7 +438,7 @@ service cloud.firestore {
 
     // 10. Rencana Kerja Collection (Collaborative Cross-Device Sync)
     match /rencanaKerja/{rencanaId} {
-      allow get: if isValidId(rencanaId) && isSignedIn() && isWorkspaceDoc(existing());
+      allow get: if isValidId(rencanaId) && isSignedIn() && (resource == null || isWorkspaceDoc(existing()));
       allow list: if isSignedIn() && isWorkspaceDoc(existing());
 
       allow create: if isValidId(rencanaId)
@@ -468,7 +470,7 @@ service cloud.firestore {
 
     // 11. Realisasi Collection (Collaborative Cross-Device Sync)
     match /realisasi/{realId} {
-      allow get: if isValidId(realId) && isSignedIn() && isWorkspaceDoc(existing());
+      allow get: if isValidId(realId) && isSignedIn() && (resource == null || isWorkspaceDoc(existing()));
       allow list: if isSignedIn() && isWorkspaceDoc(existing());
 
       allow create: if isValidId(realId)
@@ -498,7 +500,7 @@ service cloud.firestore {
 
     // 12. Damage Reports Collection (Collaborative Cross-Device Sync)
     match /damageReports/{reportId} {
-      allow get: if isValidId(reportId) && isSignedIn() && isWorkspaceDoc(existing());
+      allow get: if isValidId(reportId) && isSignedIn() && (resource == null || isWorkspaceDoc(existing()));
       allow list: if isSignedIn() && isWorkspaceDoc(existing());
 
       allow create: if isValidId(reportId)
@@ -530,7 +532,7 @@ service cloud.firestore {
 
     // 13. Activities Log Collection
     match /activities/{actId} {
-      allow get: if isValidId(actId) && isSignedIn() && isWorkspaceDoc(existing());
+      allow get: if isValidId(actId) && isSignedIn() && (resource == null || isWorkspaceDoc(existing()));
       allow list: if isSignedIn() && isWorkspaceDoc(existing());
 
       allow create: if isValidId(actId)
@@ -546,7 +548,7 @@ service cloud.firestore {
 
     // 14. Monthly Summaries Collection (Updated each month)
     match /monthlySummaries/{monthKey} {
-      allow get: if isValidMonthKey(monthKey) && isSignedIn() && isWorkspaceDoc(existing());
+      allow get: if isValidMonthKey(monthKey) && isSignedIn() && (resource == null || isWorkspaceDoc(existing()));
       allow list: if isSignedIn() && isWorkspaceDoc(existing());
 
       allow create: if isValidMonthKey(monthKey)
@@ -575,7 +577,7 @@ service cloud.firestore {
 
     // 15. Input HM & Real HM Collection (Collaborative Cross-Device Sync)
     match /hmRecords/{hmId} {
-      allow get: if isValidId(hmId) && isSignedIn() && isWorkspaceDoc(existing());
+      allow get: if isValidId(hmId) && isSignedIn() && (resource == null || isWorkspaceDoc(existing()));
       allow list: if isSignedIn() && isWorkspaceDoc(existing());
 
       allow create: if isValidId(hmId)

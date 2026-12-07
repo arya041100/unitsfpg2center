@@ -2,6 +2,7 @@ import {
   collection,
   doc,
   getDoc,
+  getDocFromCache,
   getDocFromServer,
   getDocsFromServer,
   setDoc,
@@ -102,25 +103,56 @@ async function saveSharedDoc(
   ref: DocumentReference,
   path: string,
   buildCreatePayload: () => Record<string, unknown>,
-  buildUpdatePayload: () => Record<string, unknown>
+  buildUpdatePayload: () => Record<string, unknown>,
+  isNewDoc = false
 ): Promise<void> {
   try {
-    const localSnap = await getDoc(ref);
-    if (localSnap.exists()) {
+    if (isNewDoc) {
+      try {
+        await setDoc(ref, buildCreatePayload());
+        return;
+      } catch (createErr) {
+        if (isCreateRaceError(createErr)) {
+          try {
+            const serverSnap = await getDocFromServer(ref);
+            if (serverSnap.exists()) {
+              await updateDoc(ref, buildUpdatePayload());
+              return;
+            }
+          } catch {
+            // fall through to throw createErr
+          }
+        }
+        throw createErr;
+      }
+    }
+
+    try {
+      const cachedSnap = await getDocFromCache(ref);
+      if (cachedSnap.exists()) {
+        await updateDoc(ref, buildUpdatePayload());
+        return;
+      }
+    } catch {
+      // Cache miss — continue below
+    }
+
+    let docExistsOnServer: boolean | null = null;
+    try {
+      const localSnap = await getDoc(ref);
+      docExistsOnServer = localSnap.exists();
+    } catch {
+      docExistsOnServer = null;
+    }
+
+    if (docExistsOnServer === true) {
       try {
         await updateDoc(ref, buildUpdatePayload());
         return;
       } catch (updateErr) {
-        if (isNotFoundError(updateErr) || isCreateRaceError(updateErr)) {
-          try {
-            const serverSnap = await getDocFromServer(ref);
-            if (!serverSnap.exists()) {
-              await setDoc(ref, buildCreatePayload());
-              return;
-            }
-          } catch {
-            // fall through to throw updateErr
-          }
+        if (isNotFoundError(updateErr)) {
+          await setDoc(ref, buildCreatePayload());
+          return;
         }
         throw updateErr;
       }
@@ -131,11 +163,8 @@ async function saveSharedDoc(
     } catch (createErr) {
       if (isCreateRaceError(createErr)) {
         try {
-          const serverSnap = await getDocFromServer(ref);
-          if (serverSnap.exists()) {
-            await updateDoc(ref, buildUpdatePayload());
-            return;
-          }
+          await updateDoc(ref, buildUpdatePayload());
+          return;
         } catch {
           // fall through to throw createErr
         }
@@ -481,31 +510,26 @@ export async function ensureUserProfile(
         let resolvedRole: UserRoleType = isDefaultAdmin ? 'Admin SF PG2' : requestedRole;
 
         if (!snap.exists()) {
-          const writes: Array<Promise<unknown>> = [
-            setDoc(userRef, {
-              uid: user.uid,
-              email: clip(user.email || 'user@sfpg2.local', 200),
-              displayName: chosenName,
-              role: resolvedRole,
-              department: 'Smart Farm PG2 - GGF',
-              createdAt: serverTimestamp(),
-              updatedAt: serverTimestamp(),
-            }),
-          ];
+          await setDoc(userRef, {
+            uid: user.uid,
+            email: clip(user.email || 'user@sfpg2.local', 200),
+            displayName: chosenName,
+            role: resolvedRole,
+            department: 'Smart Farm PG2 - GGF',
+            createdAt: serverTimestamp(),
+            updatedAt: serverTimestamp(),
+          });
           if (isDefaultAdmin) {
-            writes.push(
-              setDoc(
-                doc(db, 'admins', user.uid),
-                {
-                  uid: user.uid,
-                  email: clip(user.email || ADMIN_EMAIL, 200),
-                  grantedAt: serverTimestamp(),
-                },
-                { merge: true }
-              )
-            );
+            setDoc(
+              doc(db, 'admins', user.uid),
+              {
+                uid: user.uid,
+                email: clip(user.email || ADMIN_EMAIL, 200),
+                grantedAt: serverTimestamp(),
+              },
+              { merge: true }
+            ).catch(() => {});
           }
-          await Promise.all(writes);
           return resolvedRole;
         }
 
@@ -979,7 +1003,7 @@ export async function seedWorkspaceIfEmpty(
   }
 }
 
-export async function upsertUnitDoc(unit: Unit, uid: string): Promise<void> {
+export async function upsertUnitDoc(unit: Unit, uid: string, isNew = false): Promise<void> {
   const id = sanitizeId(unit.id);
   const path = `units/${id}`;
   const ref = doc(db, 'units', id);
@@ -987,7 +1011,8 @@ export async function upsertUnitDoc(unit: Unit, uid: string): Promise<void> {
     ref,
     path,
     () => serializeUnit(unit, uid, true),
-    () => serializeUnit(unit, uid, false)
+    () => serializeUnit(unit, uid, false),
+    isNew
   );
 }
 
@@ -999,11 +1024,12 @@ export async function createOperatorDoc(op: Operator, uid: string): Promise<void
     ref,
     path,
     () => serializeOperator(op, uid, true),
-    () => serializeOperator(op, uid, false)
+    () => serializeOperator(op, uid, false),
+    true
   );
 }
 
-export async function upsertRencanaDoc(rk: RencanaKerja, uid: string): Promise<void> {
+export async function upsertRencanaDoc(rk: RencanaKerja, uid: string, isNew = false): Promise<void> {
   const id = sanitizeId(rk.id);
   const path = `rencanaKerja/${id}`;
   const ref = doc(db, 'rencanaKerja', id);
@@ -1011,7 +1037,8 @@ export async function upsertRencanaDoc(rk: RencanaKerja, uid: string): Promise<v
     ref,
     path,
     () => serializeRencana(rk, uid, true),
-    () => serializeRencana(rk, uid, false)
+    () => serializeRencana(rk, uid, false),
+    isNew
   );
 }
 
@@ -1024,7 +1051,7 @@ export async function deleteRencanaDoc(id: string): Promise<void> {
   }
 }
 
-export async function upsertRealisasiDoc(rec: RealisasiRecord, uid: string): Promise<void> {
+export async function upsertRealisasiDoc(rec: RealisasiRecord, uid: string, isNew = false): Promise<void> {
   const id = sanitizeId(rec.id);
   const path = `realisasi/${id}`;
   const ref = doc(db, 'realisasi', id);
@@ -1032,7 +1059,8 @@ export async function upsertRealisasiDoc(rec: RealisasiRecord, uid: string): Pro
     ref,
     path,
     () => serializeRealisasi(rec, uid, true),
-    () => serializeRealisasi(rec, uid, false)
+    () => serializeRealisasi(rec, uid, false),
+    isNew
   );
 }
 
@@ -1045,7 +1073,7 @@ export async function deleteRealisasiDoc(id: string): Promise<void> {
   }
 }
 
-export async function upsertDamageReportDoc(rep: DamageReport, uid: string): Promise<void> {
+export async function upsertDamageReportDoc(rep: DamageReport, uid: string, isNew = false): Promise<void> {
   const id = sanitizeId(rep.id);
   const path = `damageReports/${id}`;
   const ref = doc(db, 'damageReports', id);
@@ -1053,7 +1081,8 @@ export async function upsertDamageReportDoc(rep: DamageReport, uid: string): Pro
     ref,
     path,
     () => serializeDamageReport(rep, uid, true),
-    () => serializeDamageReport(rep, uid, false)
+    () => serializeDamageReport(rep, uid, false),
+    isNew
   );
 }
 
