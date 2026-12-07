@@ -216,7 +216,7 @@ export const RencanaKerjaView: React.FC<RencanaKerjaViewProps> = ({
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [editingItem, setEditingItem] = useState<RencanaKerja | null>(null);
   const [deleteConfirmItem, setDeleteConfirmItem] = useState<RencanaKerja | null>(null);
-  const [toastMsg, setToastMsg] = useState<string | null>(null);
+  const [toastMsg, setToastMsg] = useState<{ text: string; type: 'success' | 'error' } | null>(null);
 
   // Form State: Penugasan Unit & Shift
   const [formUnitCode, setFormUnitCode] = useState(units[0]?.code || 'BSC 07');
@@ -284,9 +284,11 @@ export const RencanaKerjaView: React.FC<RencanaKerjaViewProps> = ({
   const [quickPickerDefaultAct, setQuickPickerDefaultAct] = useState(MASTER_AKTIVITAS[2]?.name || 'Pupuk spray mek. <ppk>');
   const [quickPickerDefaultGudang, setQuickPickerDefaultGudang] = useState<string>('M201');
 
-  const showToast = (msg: string) => {
-    setToastMsg(msg);
-    setTimeout(() => setToastMsg(null), 3000);
+  const toastTimerRef = useRef<number | null>(null);
+  const showToast = (msg: string, type: 'success' | 'error' = 'success') => {
+    setToastMsg({ text: msg, type });
+    if (toastTimerRef.current) window.clearTimeout(toastTimerRef.current);
+    toastTimerRef.current = window.setTimeout(() => setToastMsg(null), 3500);
   };
 
   // Fast lookup map for 740 master lokasi
@@ -391,7 +393,7 @@ export const RencanaKerjaView: React.FC<RencanaKerjaViewProps> = ({
   // Handle deleting an item row
   const handleDeleteItemRow = (index: number) => {
     if (formItems.length <= 1) {
-      showToast('Minimal harus ada 1 rincian aktivitas & lokasi!');
+      showToast('Minimal harus ada 1 rincian aktivitas & lokasi!', 'error');
       return;
     }
     setFormItems(formItems.filter((_, i) => i !== index));
@@ -611,15 +613,35 @@ export const RencanaKerjaView: React.FC<RencanaKerjaViewProps> = ({
   const handleSaveForm = (e: React.FormEvent) => {
     e.preventDefault();
     if (formItems.length === 0) {
-      showToast('Mohon masukkan minimal 1 baris rincian aktivitas dan lokasi!');
+      showToast('Mohon masukkan minimal 1 baris rincian aktivitas dan lokasi!', 'error');
       return;
     }
 
-    const matchedUnit = units.find((u) => u.code === formUnitCode);
+    const emptyLokasiIdx = formItems.findIndex((it) => !String(it.lokasi || '').trim());
+    if (emptyLokasiIdx !== -1) {
+      showToast(`Mohon isi kode Lokasi pada Baris #${emptyLokasiIdx + 1}.`, 'error');
+      return;
+    }
+
+    const emptyLuasIdx = formItems.findIndex(
+      (it) => String(it.luas ?? '').trim() === '' || parseLuasValue(it.luas) < 0
+    );
+    if (emptyLuasIdx !== -1) {
+      showToast(`Mohon isi Luas (Ha) yang valid pada Baris #${emptyLuasIdx + 1}.`, 'error');
+      return;
+    }
+
+    const resolvedUnitCode = formUnitCode || units[0]?.code || 'BSC 07';
+    const resolvedShift = formShift || SHIFT_OPTIONS[0] || 'Pagi (06.00 - 15.00)';
+    const resolvedMandor = formMandor || operators[0]?.name || 'Agus Supriyadi';
+    const resolvedDriver = formDriver || drivers[0]?.name || 'A Rizal';
+    const resolvedTanggal = formTanggal?.trim() ? parseDateToInfo(formTanggal).ddmmyyyy : getTodayDDMMYYYY();
+
+    const matchedUnit = units.find((u) => u.code === resolvedUnitCode);
     const totalLuasCalculated = formItems.reduce((acc, it) => acc + parseLuasValue(it.luas ?? it.luasNetto ?? it.luasBruto), 0);
     const computedTotalBruto = formItems.reduce((acc, it) => acc + parseLuasValue(it.luasBruto ?? it.luas), 0);
     const computedTotalNetto = formItems.reduce((acc, it) => acc + parseLuasValue(it.luasNetto ?? it.luas), 0);
-    const lokasiList = formItems.map((it) => it.lokasi);
+    const lokasiList = formItems.map((it) => String(it.lokasi || '').trim());
     const aktivitasList = Array.from(
       new Set(formItems.map((it) => it.aktivitas))
     ).map((name) => {
@@ -628,22 +650,26 @@ export const RencanaKerjaView: React.FC<RencanaKerjaViewProps> = ({
     });
 
     const targetHaVal = totalLuasCalculated > 0 ? totalLuasCalculated : (formLuasMode === 'bruto' ? computedTotalBruto : computedTotalNetto);
-    const preparedItems = formItems.map((it) => ({
-      ...it,
-      luas: it.luas ?? it.luasNetto ?? 0,
-      keteranganLuas: it.keteranganLuas || 'Netto',
-      luasNetto: it.luas ?? it.luasNetto,
-      luasBruto: it.luas ?? it.luasBruto,
-    }));
+    const preparedItems = formItems.map((it) => {
+      const cleanLuas = String(it.luas ?? it.luasNetto ?? '0').trim() || '0';
+      return {
+        ...it,
+        lokasi: String(it.lokasi || '').trim(),
+        luas: cleanLuas,
+        keteranganLuas: it.keteranganLuas || 'Netto',
+        luasNetto: cleanLuas,
+        luasBruto: cleanLuas,
+      };
+    });
 
     if (editingItem) {
       const updated: RencanaKerja = {
         ...editingItem,
-        unitCode: formUnitCode,
+        unitCode: resolvedUnitCode,
         unitName: matchedUnit?.name || editingItem.unitName,
-        shift: formShift,
-        mandor: formMandor,
-        driver: formDriver,
+        shift: resolvedShift,
+        mandor: resolvedMandor,
+        driver: resolvedDriver,
         targetHa: Number(targetHaVal.toFixed(2)),
         targetHaBruto: Number((totalLuasCalculated || computedTotalBruto).toFixed(2)),
         targetHaNetto: Number((totalLuasCalculated || computedTotalNetto).toFixed(2)),
@@ -652,20 +678,20 @@ export const RencanaKerjaView: React.FC<RencanaKerjaViewProps> = ({
         lokasiList,
         plantationCode: formItems[0]?.plantationCode || 'AW08',
         aktivitasList,
-        tanggal: formTanggal || getTodayDDMMYYYY(),
+        tanggal: resolvedTanggal,
         catatan: formCatatan.trim(),
         aktivitas: formItems.map((it) => it.aktivitas).join(', '),
       };
       onUpdateRencana(updated);
-      showToast(`Rencana kerja unit ${formUnitCode} berhasil diperbarui.`);
+      showToast(`Rencana kerja unit ${resolvedUnitCode} berhasil diperbarui.`);
     } else {
       const newItem: RencanaKerja = {
         id: `rk-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
-        unitCode: formUnitCode,
+        unitCode: resolvedUnitCode,
         unitName: matchedUnit?.name || 'Boom Sprayer SF PG2',
-        shift: formShift,
-        mandor: formMandor,
-        driver: formDriver,
+        shift: resolvedShift,
+        mandor: resolvedMandor,
+        driver: resolvedDriver,
         targetHa: Number(targetHaVal.toFixed(2)),
         targetHaBruto: Number((totalLuasCalculated || computedTotalBruto).toFixed(2)),
         targetHaNetto: Number((totalLuasCalculated || computedTotalNetto).toFixed(2)),
@@ -674,13 +700,21 @@ export const RencanaKerjaView: React.FC<RencanaKerjaViewProps> = ({
         lokasiList,
         plantationCode: formItems[0]?.plantationCode || 'AW08',
         aktivitasList,
-        tanggal: formTanggal || getTodayDDMMYYYY(),
+        tanggal: resolvedTanggal,
         catatan: formCatatan.trim(),
-        createdAt: new Date().toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' }),
+        createdAt: new Date().toISOString(),
         aktivitas: formItems.map((it) => it.aktivitas).join(', '),
       };
       onAddRencana(newItem);
-      showToast(`Rencana kerja baru unit ${formUnitCode} berhasil ditambahkan!`);
+      // Pastikan rencana baru langsung terlihat di daftar walaupun filter sedang aktif
+      setSearchTerm('');
+      setShiftFilter('all');
+      setUnitFilter('all');
+      setGudangFilter('all');
+      setMonthFilter('all');
+      setDateFilter('all');
+      setLuasModeFilter('all');
+      showToast(`Rencana kerja baru unit ${resolvedUnitCode} berhasil ditambahkan!`);
     }
 
     setIsModalOpen(false);
@@ -758,9 +792,15 @@ export const RencanaKerjaView: React.FC<RencanaKerjaViewProps> = ({
     <div className="space-y-5 sm:space-y-6">
       {/* Toast Notification */}
       {toastMsg && (
-        <div className="fixed bottom-20 lg:bottom-6 right-3 left-3 sm:left-auto sm:right-6 z-50 bg-slate-900 text-white px-4 py-2.5 rounded-xl shadow-xl text-xs font-semibold flex items-center gap-2 border border-slate-700 animate-in fade-in slide-in-from-bottom-3">
-          <Check className="w-4 h-4 text-emerald-400 shrink-0" />
-          <span>{toastMsg}</span>
+        <div
+          className={`fixed bottom-20 lg:bottom-6 right-3 left-3 sm:left-auto sm:right-6 z-[60] px-4 py-2.5 rounded-xl shadow-xl text-xs font-semibold flex items-center gap-2 border animate-in fade-in slide-in-from-bottom-3 ${
+            toastMsg.type === 'error'
+              ? 'bg-rose-700 text-white border-rose-500'
+              : 'bg-slate-900 text-white border-slate-700'
+          }`}
+        >
+          <Check className={`w-4 h-4 shrink-0 ${toastMsg.type === 'error' ? 'text-rose-200' : 'text-emerald-400'}`} />
+          <span>{toastMsg.text}</span>
         </div>
       )}
 
@@ -1451,7 +1491,7 @@ export const RencanaKerjaView: React.FC<RencanaKerjaViewProps> = ({
             </div>
 
             {/* Modal Body Form */}
-            <form onSubmit={handleSaveForm} className="p-4 sm:p-6 space-y-5 overflow-y-auto grow">
+            <form onSubmit={handleSaveForm} noValidate className="p-4 sm:p-6 space-y-5 overflow-y-auto grow">
               {/* Bagian 1: PENUGASAN UNIT, SHIFT KERJA, CREW MANDOR, CREW DRIVER */}
               <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 p-4 bg-slate-50 rounded-xl border border-slate-200">
                 {/* 1. Pilih Unit */}
@@ -1737,7 +1777,6 @@ export const RencanaKerjaView: React.FC<RencanaKerjaViewProps> = ({
                             value={row.luas ?? ''}
                             onChange={(e) => handleUpdateItemRow(idx, 'luas', e.target.value)}
                             className="w-full px-2.5 py-1.5 text-xs font-mono font-black text-slate-900 border border-slate-300 rounded-lg bg-white focus:ring-2 focus:ring-orange-500"
-                            required
                           />
                         </div>
                         <div>
@@ -1833,7 +1872,6 @@ export const RencanaKerjaView: React.FC<RencanaKerjaViewProps> = ({
                                 value={row.luas ?? ''}
                                 onChange={(e) => handleUpdateItemRow(idx, 'luas', e.target.value)}
                                 className="w-full px-2 py-1.5 text-xs font-mono font-black text-slate-900 border border-slate-300 rounded-lg bg-white focus:ring-2 focus:ring-orange-500"
-                                required
                                 title="Luas (Ha) - Bebas ketik koma atau titik desimal"
                               />
                               <span className="text-[10px] font-semibold text-slate-400">Ha</span>

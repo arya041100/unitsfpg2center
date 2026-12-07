@@ -10,7 +10,26 @@ const isGasEnvironment =
   Boolean((window as unknown as { __IS_GOOGLE_APPS_SCRIPT__?: boolean }).__IS_GOOGLE_APPS_SCRIPT__);
 
 if (typeof window !== 'undefined' && !isGasEnvironment && 'serviceWorker' in navigator) {
-  registerSW({ immediate: true });
+  if (import.meta.env.DEV) {
+    navigator.serviceWorker.getRegistrations().then((regs) => {
+      regs.forEach((reg) => reg.unregister());
+    }).catch(() => {});
+  } else {
+    let refreshing = false;
+    const hadController = Boolean(navigator.serviceWorker.controller);
+    navigator.serviceWorker.addEventListener('controllerchange', () => {
+      if (hadController && !refreshing) {
+        refreshing = true;
+        window.location.reload();
+      }
+    });
+    registerSW({
+      immediate: true,
+      onRegisteredSW(_swUrl, registration) {
+        registration?.update().catch(() => {});
+      },
+    });
+  }
 }
 
 createRoot(document.getElementById('root')!).render(

@@ -467,21 +467,22 @@ export default function App() {
       );
     } else if (lower.includes('invalid-argument') || lower.includes('exceeds') || lower.includes('longer than')) {
       setSyncError(
-        `Ukuran data/foto ${actionLabel} melebihi batas server. Kurangi jumlah foto lalu simpan ulang.`
+        `Ukuran/format data ${actionLabel} ditolak server. Periksa kembali isian atau kurangi lampiran foto.`
       );
     } else if (lower.includes('offline') || lower.includes('unavailable') || lower.includes('network')) {
       setSyncError(
         `Koneksi internet terputus saat menyinkronkan ${actionLabel}. Periksa sinyal lalu tekan Hubungkan Ulang.`
       );
     } else {
-      setSyncError(`Gagal menyinkronkan ${actionLabel} ke server. Periksa koneksi internet Anda.`);
+      setSyncError(`Gagal menyinkronkan ${actionLabel} ke server (${rawMsg || 'coba Hubungkan Ulang'}).`);
     }
   };
 
   const handleSaveMonthlySummary = (summary: MonthlySummary) => {
+    const activeFbUser = firebaseUser || auth.currentUser;
     const enriched: MonthlySummary = {
       ...summary,
-      updatedBy: currentUser?.name || firebaseUser?.email || 'Admin',
+      updatedBy: currentUser?.name || activeFbUser?.email || 'Admin',
       updatedAt: new Date().toISOString(),
     };
     setMonthlySummaries((prev) => {
@@ -491,34 +492,37 @@ export default function App() {
         : [enriched, ...prev];
       return next.sort((a, b) => b.monthKey.localeCompare(a.monthKey));
     });
-    if (firebaseUser) {
-      upsertMonthlySummaryDoc(enriched, firebaseUser.uid).catch((e) =>
+    if (activeFbUser) {
+      upsertMonthlySummaryDoc(enriched, activeFbUser.uid).catch((e) =>
         reportSyncFailure('target bulanan', e)
       );
     }
   };
 
   const handleAddRencana = (item: RencanaKerja) => {
+    const activeFbUser = firebaseUser || auth.currentUser;
     setRencanaKerjaList((prev) => [item, ...prev]);
-    if (firebaseUser) {
-      upsertRencanaDoc(item, firebaseUser.uid).catch((e) =>
+    if (activeFbUser) {
+      upsertRencanaDoc(item, activeFbUser.uid).catch((e) =>
         reportSyncFailure('rencana kerja baru', e)
       );
     }
   };
 
   const handleUpdateRencana = (item: RencanaKerja) => {
+    const activeFbUser = firebaseUser || auth.currentUser;
     setRencanaKerjaList((prev) => prev.map((r) => (r.id === item.id ? item : r)));
-    if (firebaseUser) {
-      upsertRencanaDoc(item, firebaseUser.uid).catch((e) =>
+    if (activeFbUser) {
+      upsertRencanaDoc(item, activeFbUser.uid).catch((e) =>
         reportSyncFailure('pembaruan rencana kerja', e)
       );
     }
   };
 
   const handleDeleteRencana = (id: string) => {
+    const activeFbUser = firebaseUser || auth.currentUser;
     setRencanaKerjaList((prev) => prev.filter((r) => r.id !== id));
-    if (firebaseUser) {
+    if (activeFbUser) {
       deleteRencanaDoc(id).catch((e) =>
         reportSyncFailure('penghapusan rencana kerja', e)
       );
