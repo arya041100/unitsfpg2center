@@ -2,6 +2,7 @@ import {
   collection,
   doc,
   getDoc,
+  getDocFromServer,
   getDocsFromServer,
   setDoc,
   updateDoc,
@@ -104,13 +105,23 @@ async function saveSharedDoc(
   buildUpdatePayload: () => Record<string, unknown>
 ): Promise<void> {
   try {
-    // Try updateDoc first so existing docs owned by another device preserve ownerUid/createdAt
-    // without depending on local persistent cache freshness.
-    try {
-      await updateDoc(ref, buildUpdatePayload());
-      return;
-    } catch (updateErr) {
-      if (!isNotFoundError(updateErr)) {
+    const localSnap = await getDoc(ref);
+    if (localSnap.exists()) {
+      try {
+        await updateDoc(ref, buildUpdatePayload());
+        return;
+      } catch (updateErr) {
+        if (isNotFoundError(updateErr) || isCreateRaceError(updateErr)) {
+          try {
+            const serverSnap = await getDocFromServer(ref);
+            if (!serverSnap.exists()) {
+              await setDoc(ref, buildCreatePayload());
+              return;
+            }
+          } catch {
+            // fall through to throw updateErr
+          }
+        }
         throw updateErr;
       }
     }
@@ -119,8 +130,15 @@ async function saveSharedDoc(
       await setDoc(ref, buildCreatePayload());
     } catch (createErr) {
       if (isCreateRaceError(createErr)) {
-        await updateDoc(ref, buildUpdatePayload());
-        return;
+        try {
+          const serverSnap = await getDocFromServer(ref);
+          if (serverSnap.exists()) {
+            await updateDoc(ref, buildUpdatePayload());
+            return;
+          }
+        } catch {
+          // fall through to throw createErr
+        }
       }
       throw createErr;
     }
