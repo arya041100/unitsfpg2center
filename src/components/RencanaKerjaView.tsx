@@ -660,7 +660,7 @@ export const RencanaKerjaView: React.FC<RencanaKerjaViewProps> = ({
       showToast(`Rencana kerja unit ${formUnitCode} berhasil diperbarui.`);
     } else {
       const newItem: RencanaKerja = {
-        id: `rk-${Date.now()}`,
+        id: `rk-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
         unitCode: formUnitCode,
         unitName: matchedUnit?.name || 'Boom Sprayer SF PG2',
         shift: formShift,

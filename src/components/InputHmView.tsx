@@ -58,25 +58,41 @@ export const InputHmView: React.FC<InputHmViewProps> = ({
   const [dirtyUnits, setDirtyUnits] = useState<Set<string>>(new Set());
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
 
+  const prevDateKeyRef = React.useRef<string>(dateInfo.ddmmyyyy);
+  const dirtyUnitsRef = React.useRef(dirtyUnits);
+  dirtyUnitsRef.current = dirtyUnits;
+
   useEffect(() => {
-    const nextRows: Record<string, HmRecord> = {};
-    orderedUnits.forEach((u) => {
-      const existing = hmRecords.find(
-        (r) =>
-          parseDateToInfo(r.tanggal).ddmmyyyy === dateInfo.ddmmyyyy &&
-          normalizeUnitCodeKey(r.unitCode) === normalizeUnitCodeKey(u.code)
-      );
-      if (existing) {
-        nextRows[u.code] = {
-          ...existing,
-          unitDisplay: existing.unitDisplay || formatSheetUnitDisplay(u.code),
-        };
-      } else {
-        nextRows[u.code] = createEmptyHmRecord(dateInfo.ddmmyyyy, dateInfo.monthKey, u);
-      }
+    const isDateChanged = prevDateKeyRef.current !== dateInfo.ddmmyyyy;
+    prevDateKeyRef.current = dateInfo.ddmmyyyy;
+
+    setDraftRows((prev) => {
+      const nextRows: Record<string, HmRecord> = {};
+      orderedUnits.forEach((u) => {
+        if (!isDateChanged && dirtyUnitsRef.current.has(u.code) && prev[u.code]) {
+          nextRows[u.code] = prev[u.code];
+          return;
+        }
+        const existing = hmRecords.find(
+          (r) =>
+            parseDateToInfo(r.tanggal).ddmmyyyy === dateInfo.ddmmyyyy &&
+            normalizeUnitCodeKey(r.unitCode) === normalizeUnitCodeKey(u.code)
+        );
+        if (existing) {
+          nextRows[u.code] = {
+            ...existing,
+            unitDisplay: existing.unitDisplay || formatSheetUnitDisplay(u.code),
+          };
+        } else {
+          nextRows[u.code] = createEmptyHmRecord(dateInfo.ddmmyyyy, dateInfo.monthKey, u);
+        }
+      });
+      return nextRows;
     });
-    setDraftRows(nextRows);
-    setDirtyUnits(new Set());
+
+    if (isDateChanged) {
+      setDirtyUnits(new Set());
+    }
   }, [dateInfo.ddmmyyyy, dateInfo.monthKey, orderedUnits, hmRecords]);
 
   const updateCell = <K extends keyof HmRecord>(

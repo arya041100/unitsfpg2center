@@ -460,7 +460,7 @@ export const RealisasiView: React.FC<RealisasiViewProps> = ({
       setEditingId(null);
     } else {
       const newRecord: RealisasiRecord = {
-        id: `real-${Date.now()}`,
+        id: `real-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
         lokasi: formLokasi.trim().toUpperCase(),
         aktivitas: formAktivitas.trim(),
         aktivitasCode: matchedAct?.code,

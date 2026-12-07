@@ -73,6 +73,7 @@ export default function App() {
   const [firebaseUser, setFirebaseUser] = useState<FirebaseUser | null>(null);
   const [isAuthChecking, setIsAuthChecking] = useState<boolean>(true);
   const [syncError, setSyncError] = useState<string | null>(null);
+  const [syncRevision, setSyncRevision] = useState<number>(0);
 
   // User Auth State (strictly tied to Firebase Auth so every device stays in sync)
   const [currentUser, setCurrentUser] = useState<UserAuth | null>(null);
@@ -273,23 +274,20 @@ export default function App() {
     } catch (e) {}
   }, [hmRecords]);
 
-  // Firestore connectivity check + Firebase Auth & real-time workspace listeners
+  const uidSuffix = () => Math.random().toString(36).slice(2, 6);
+
+  // Firebase Auth state listener (runs once on mount)
   useEffect(() => {
     testConnection().catch(() => {});
 
-    let unsubWorkspace: (() => void) | null = null;
     let activeAuthUid: string | null = null;
 
     const unsubAuth = onAuthStateChanged(auth, async (fbUser) => {
-      if (unsubWorkspace) {
-        unsubWorkspace();
-        unsubWorkspace = null;
-      }
-
       if (!fbUser) {
         activeAuthUid = null;
         setFirebaseUser(null);
         setCurrentUser(null);
+        setSyncError(null);
         localStorage.removeItem('sf_pg2_auth_user');
         workspaceReadyRef.current = false;
         seededAttemptRef.current = false;
@@ -355,54 +353,63 @@ export default function App() {
       } finally {
         setIsAuthChecking(false);
       }
-
-      if (!seededAttemptRef.current) {
-        seededAttemptRef.current = true;
-        await seedWorkspaceIfEmpty(fbUser.uid, latestDataRef.current).catch((e) =>
-          console.error('Initial cloud seed error:', e)
-        );
-      }
-
-      if (activeAuthUid !== fbUser.uid) return;
-      workspaceReadyRef.current = true;
-
-      unsubWorkspace = subscribeWorkspaceCollections({
-        onUnits: (items) => {
-          if (items.length > 0) setUnits(items);
-        },
-        onOperators: (items) => {
-          if (items.length > 0) setOperators(items);
-        },
-        onDrivers: (items) => {
-          if (items.length > 0) setDrivers(items);
-        },
-        onRencana: (items) => {
-          setRencanaKerjaList(items);
-        },
-        onRealisasi: (items) => {
-          setRealisasiList(items);
-        },
-        onDamageReports: (items) => {
-          setDamageReports(items);
-        },
-        onActivities: (items) => {
-          if (items.length > 0) setActivities(items);
-        },
-        onMonthlySummaries: (items) => {
-          setMonthlySummaries(items);
-        },
-        onHmRecords: (items) => {
-          setHmRecords(items);
-        },
-      });
     });
 
     return () => {
       activeAuthUid = null;
       unsubAuth();
-      if (unsubWorkspace) unsubWorkspace();
     };
   }, []);
+
+  // Real-time workspace subscriptions — attach immediately upon auth without blocking on seeding
+  useEffect(() => {
+    if (!firebaseUser) return;
+
+    workspaceReadyRef.current = true;
+    const unsubWorkspace = subscribeWorkspaceCollections({
+      onUnits: (items) => {
+        if (items.length > 0) setUnits(items);
+      },
+      onOperators: (items) => {
+        if (items.length > 0) setOperators(items);
+      },
+      onDrivers: (items) => {
+        if (items.length > 0) setDrivers(items);
+      },
+      onRencana: (items) => {
+        setRencanaKerjaList(items);
+      },
+      onRealisasi: (items) => {
+        setRealisasiList(items);
+      },
+      onDamageReports: (items) => {
+        setDamageReports(items);
+      },
+      onActivities: (items) => {
+        if (items.length > 0) setActivities(items);
+      },
+      onMonthlySummaries: (items) => {
+        setMonthlySummaries(items);
+      },
+      onHmRecords: (items) => {
+        setHmRecords(items);
+      },
+      onError: (colName, err) => {
+        reportSyncFailure(`sinkronisasi (${colName})`, err);
+      },
+    });
+
+    if (!seededAttemptRef.current) {
+      seededAttemptRef.current = true;
+      seedWorkspaceIfEmpty(firebaseUser.uid, latestDataRef.current).catch((e) =>
+        console.error('Initial cloud seed error:', e)
+      );
+    }
+
+    return () => {
+      unsubWorkspace();
+    };
+  }, [firebaseUser?.uid, syncRevision]);
 
   // All DD-MM-YYYY dates that have recorded data (for calendar dots)
   const activeDates = useMemo(() => {
@@ -439,7 +446,36 @@ export default function App() {
 
   const reportSyncFailure = (actionLabel: string, err: unknown) => {
     console.error(`Failed ${actionLabel}:`, err);
-    setSyncError(`Gagal menyinkronkan ${actionLabel} ke server. Periksa koneksi internet Anda.`);
+    let rawMsg = err instanceof Error ? err.message : String(err || '');
+    if (rawMsg.trim().startsWith('{')) {
+      try {
+        const parsed = JSON.parse(rawMsg) as { error?: string };
+        if (parsed.error) rawMsg = parsed.error;
+      } catch {
+        // keep rawMsg
+      }
+    }
+    const lower = rawMsg.toLowerCase();
+
+    if (lower.includes('permission-denied') || lower.includes('missing or insufficient permissions')) {
+      setSyncError(
+        `Akses simpan/sinkronisasi ${actionLabel} ditolak server. Pastikan Anda login dengan akun tim SF PG2 yang aktif.`
+      );
+    } else if (lower.includes('resource-exhausted') || lower.includes('quota exceeded')) {
+      setSyncError(
+        `Kuota harian server cloud tercapai saat memproses ${actionLabel}. Data sementara tersimpan di perangkat ini.`
+      );
+    } else if (lower.includes('invalid-argument') || lower.includes('exceeds') || lower.includes('longer than')) {
+      setSyncError(
+        `Ukuran data/foto ${actionLabel} melebihi batas server. Kurangi jumlah foto lalu simpan ulang.`
+      );
+    } else if (lower.includes('offline') || lower.includes('unavailable') || lower.includes('network')) {
+      setSyncError(
+        `Koneksi internet terputus saat menyinkronkan ${actionLabel}. Periksa sinyal lalu tekan Hubungkan Ulang.`
+      );
+    } else {
+      setSyncError(`Gagal menyinkronkan ${actionLabel} ke server. Periksa koneksi internet Anda.`);
+    }
   };
 
   const handleSaveMonthlySummary = (summary: MonthlySummary) => {
@@ -498,7 +534,8 @@ export default function App() {
     }
     if (record.unitCode) {
       const updatedRks: RencanaKerja[] = [];
-      const nextList = rencanaKerjaList.map((rk) => {
+      const currentRencanaList = latestDataRef.current.rencanaKerjaList;
+      const nextList = currentRencanaList.map((rk) => {
         if (rk.unitCode === record.unitCode) {
           const currentReal = Number(rk.realisasiHaNetto ?? rk.realisasiHa ?? 0);
           const updatedVal = Number((currentReal + record.luasHasil).toFixed(2));
@@ -597,7 +634,7 @@ export default function App() {
 
     const roleLabel = operatorIndex === 1 ? 'Mandor' : 'Driver';
     const newAct: InspectionActivity = {
-      id: `act-${Date.now()}`,
+      id: `act-${Date.now()}-${uidSuffix()}`,
       unitCode: target.code,
       title: `${roleLabel} ${target.code} diubah ke ${newOperatorName}`,
       timeAgo: 'Baru saja',
@@ -623,7 +660,7 @@ export default function App() {
     }
 
     const newAct: InspectionActivity = {
-      id: `act-${Date.now()}`,
+      id: `act-${Date.now()}-${uidSuffix()}`,
       unitCode: target.code,
       title: `Personel ${target.code} diubah ke ${newPersonel}`,
       timeAgo: 'Baru saja',
@@ -649,7 +686,7 @@ export default function App() {
     }
 
     const newAct: InspectionActivity = {
-      id: `act-${Date.now()}`,
+      id: `act-${Date.now()}-${uidSuffix()}`,
       unitCode: target.code,
       title: `Shift unit ${target.code} diubah ke ${newShift}`,
       timeAgo: 'Baru saja',
@@ -676,7 +713,7 @@ export default function App() {
   const handleAddUnit = (newUnit: Unit) => {
     setUnits((prev) => [newUnit, ...prev]);
     const newAct: InspectionActivity = {
-      id: `act-${Date.now()}`,
+      id: `act-${Date.now()}-${uidSuffix()}`,
       unitCode: newUnit.code,
       title: `Unit baru ${newUnit.code} ditambahkan dengan Personel ${newUnit.personel}`,
       timeAgo: 'Baru saja',
@@ -702,7 +739,7 @@ export default function App() {
       return;
     }
     const newOp: Operator = {
-      id: `op-${Date.now()}`,
+      id: `op-${Date.now()}-${uidSuffix()}`,
       name,
       role,
       phone,
@@ -724,24 +761,29 @@ export default function App() {
     }
 
     const targetUnit = units.find((u) => u.code === report.unitCode);
-    if (targetUnit) {
+    if (targetUnit && !report.severity.includes('Ringan')) {
       const isCritical = report.severity.includes('Kritis');
       const newStatus = isCritical ? 'Belum siap' : 'Perlu perhatian';
-      const newProg = isCritical ? 0 : 40;
+      const newProg = isCritical ? 0 : Math.min(targetUnit.progress, 50);
       const updatedUnitObj: Unit = {
         ...targetUnit,
         status: newStatus,
-        progress: Math.min(targetUnit.progress, newProg),
-        notes: `[Kerusakan] ${report.description.slice(0, 60)}`,
+        progress: newProg,
+        notes: `${isCritical ? 'Kerusakan Kritis' : 'Perbaikan diperlukan'}: ${report.description.slice(0, 60)}`,
+        damageDescription: report.description,
+        damageImages:
+          report.images && report.images.length > 0 ? report.images : targetUnit.damageImages,
       };
       setUnits((prev) => prev.map((u) => (u.id === targetUnit.id ? updatedUnitObj : u)));
       if (firebaseUser) {
-        upsertUnitDoc(updatedUnitObj, firebaseUser.uid).catch(() => {});
+        upsertUnitDoc(updatedUnitObj, firebaseUser.uid).catch((e) =>
+          reportSyncFailure('status unit kerusakan', e)
+        );
       }
     }
 
     const newAct: InspectionActivity = {
-      id: `act-${Date.now()}`,
+      id: `act-${Date.now()}-${uidSuffix()}`,
       unitCode: report.unitCode,
       title: `Laporan kerusakan baru: ${report.category}`,
       timeAgo: 'Baru saja',
@@ -786,7 +828,9 @@ export default function App() {
         };
         setUnits((prev) => prev.map((u) => (u.id === targetUnit.id ? recoveredUnit : u)));
         if (firebaseUser) {
-          upsertUnitDoc(recoveredUnit, firebaseUser.uid).catch(() => {});
+          upsertUnitDoc(recoveredUnit, firebaseUser.uid).catch((e) =>
+            reportSyncFailure('pemulihan status unit', e)
+          );
         }
       }
     }
@@ -894,19 +938,31 @@ export default function App() {
         {/* Content Body */}
         <main className="flex-1 px-3 py-4 sm:p-6 lg:p-8 pb-24 lg:pb-8 max-w-7xl w-full min-w-0 mx-auto">
           {syncError && (
-            <div className="mb-4 p-3 rounded-xl bg-rose-50 border border-rose-200 text-rose-800 text-xs font-semibold flex items-center justify-between gap-2">
-              <div className="flex items-center gap-2">
+            <div className="mb-4 p-3 rounded-xl bg-rose-50 border border-rose-200 text-rose-800 text-xs font-semibold flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-2 min-w-0 flex-1">
                 <AlertCircle className="w-4 h-4 text-rose-600 shrink-0" />
                 <span>{syncError}</span>
               </div>
-              <button
-                type="button"
-                onClick={() => setSyncError(null)}
-                className="p-1 text-rose-500 hover:text-rose-700 cursor-pointer"
-                aria-label="Tutup peringatan sinkronisasi"
-              >
-                <X className="w-4 h-4" />
-              </button>
+              <div className="flex items-center gap-1.5 shrink-0">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setSyncError(null);
+                    setSyncRevision((prev) => prev + 1);
+                  }}
+                  className="px-2.5 py-1 rounded-lg bg-rose-600 hover:bg-rose-700 text-white text-[11px] font-bold transition cursor-pointer"
+                >
+                  Hubungkan Ulang
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setSyncError(null)}
+                  className="p-1 text-rose-500 hover:text-rose-700 cursor-pointer"
+                  aria-label="Tutup peringatan sinkronisasi"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
             </div>
           )}
           {currentTab === 'overview' && (

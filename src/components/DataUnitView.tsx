@@ -110,23 +110,11 @@ export const DataUnitView: React.FC<DataUnitViewProps> = ({
 
   const handleSingleMandorChange = (unit: Unit, newName: string) => {
     onUpdateUnitOperator(unit.id, 1, newName);
-    onUpdateUnit({
-      ...unit,
-      mandor: newName,
-      operator: newName,
-      operator1: newName,
-      location: newName,
-    });
     showToast(`Mandor unit ${unit.code} diubah ke: ${newName}`);
   };
 
   const handleSingleDriverChange = (unit: Unit, newDriverName: string) => {
     onUpdateUnitOperator(unit.id, 2, newDriverName);
-    onUpdateUnit({
-      ...unit,
-      driver: newDriverName,
-      operator2: newDriverName,
-    });
     showToast(`Driver unit ${unit.code} diubah ke: ${newDriverName}`);
   };
 
@@ -150,7 +138,7 @@ export const DataUnitView: React.FC<DataUnitViewProps> = ({
 
     const initials = newUnitCode.split(' ').map((s) => s[0]).join('').slice(0, 3) || 'U';
     const newUnit: Unit = {
-      id: `u-${Date.now()}`,
+      id: `u-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
       code: newUnitCode.trim().toUpperCase(),
       badge: initials,
       badgeColor: 'bg-indigo-600',

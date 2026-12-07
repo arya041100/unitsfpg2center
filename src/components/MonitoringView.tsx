@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { Unit } from '../types';
 import {
   Fuel,
@@ -24,12 +24,29 @@ export const MonitoringView: React.FC<MonitoringViewProps> = ({ units, onUpdateU
   const [fuelInput, setFuelInput] = useState<string>(String(selectedUnit?.fuelLevel ?? '45'));
   const [hmInput, setHmInput] = useState<string>(String(selectedUnit?.engineHours ?? '256324'));
 
-  // Sync inputs when switching selected unit
+  const isFuelFocusedRef = useRef(false);
+  const isHmFocusedRef = useRef(false);
+  const fuelTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const hmTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const selectedUnitRef = useRef(selectedUnit);
+  selectedUnitRef.current = selectedUnit;
+
+  // Sync inputs when switching unit or when remote Firestore snapshot updates values while input isn't focused
   useEffect(() => {
-    if (selectedUnit) {
+    if (!selectedUnit) return;
+    if (!isFuelFocusedRef.current) {
       setFuelInput(String(selectedUnit.fuelLevel ?? ''));
+    }
+    if (!isHmFocusedRef.current) {
       setHmInput(String(selectedUnit.engineHours ?? ''));
     }
+  }, [selectedUnit?.id, selectedUnit?.fuelLevel, selectedUnit?.engineHours]);
+
+  useEffect(() => {
+    return () => {
+      if (fuelTimerRef.current) clearTimeout(fuelTimerRef.current);
+      if (hmTimerRef.current) clearTimeout(hmTimerRef.current);
+    };
   }, [selectedUnit?.id]);
 
   const [checklist, setChecklist] = useState<Record<string, boolean>>({
@@ -60,26 +77,42 @@ export const MonitoringView: React.FC<MonitoringViewProps> = ({ units, onUpdateU
     }
   };
 
+  const commitFuelUpdate = (val: string) => {
+    const unit = selectedUnitRef.current;
+    if (!unit || String(unit.fuelLevel ?? '') === val) return;
+    onUpdateUnit({
+      ...unit,
+      fuelLevel: val,
+      lastCheck: 'Hari ini, baru saja diperbarui',
+    });
+  };
+
+  const commitHmUpdate = (val: string) => {
+    const unit = selectedUnitRef.current;
+    if (!unit || String(unit.engineHours ?? '') === val) return;
+    onUpdateUnit({
+      ...unit,
+      engineHours: val,
+      lastCheck: 'Hari ini, baru saja diperbarui',
+    });
+  };
+
   const handleFuelChange = (val: string) => {
     setFuelInput(val);
-    if (selectedUnit) {
-      onUpdateUnit({
-        ...selectedUnit,
-        fuelLevel: val,
-        lastCheck: 'Hari ini, baru saja diperbarui',
-      });
-    }
+    if (fuelTimerRef.current) clearTimeout(fuelTimerRef.current);
+    fuelTimerRef.current = setTimeout(() => {
+      fuelTimerRef.current = null;
+      commitFuelUpdate(val);
+    }, 900);
   };
 
   const handleHMChange = (val: string) => {
     setHmInput(val);
-    if (selectedUnit) {
-      onUpdateUnit({
-        ...selectedUnit,
-        engineHours: val,
-        lastCheck: 'Hari ini, baru saja diperbarui',
-      });
-    }
+    if (hmTimerRef.current) clearTimeout(hmTimerRef.current);
+    hmTimerRef.current = setTimeout(() => {
+      hmTimerRef.current = null;
+      commitHmUpdate(val);
+    }, 900);
   };
 
   if (!selectedUnit) return null;
@@ -274,6 +307,17 @@ export const MonitoringView: React.FC<MonitoringViewProps> = ({ units, onUpdateU
                 <input
                   type="text"
                   value={fuelInput}
+                  onFocus={() => {
+                    isFuelFocusedRef.current = true;
+                  }}
+                  onBlur={() => {
+                    isFuelFocusedRef.current = false;
+                    if (fuelTimerRef.current) {
+                      clearTimeout(fuelTimerRef.current);
+                      fuelTimerRef.current = null;
+                    }
+                    commitFuelUpdate(fuelInput);
+                  }}
                   onChange={(e) => handleFuelChange(e.target.value)}
                   placeholder="Ketik persentase / liter BBM..."
                   className="w-full pl-3.5 pr-10 py-2 text-lg font-black font-mono text-slate-900 bg-white border border-slate-300 rounded-xl focus:ring-2 focus:ring-emerald-500 focus:border-emerald-500 focus:outline-none transition shadow-inner"
@@ -319,6 +363,17 @@ export const MonitoringView: React.FC<MonitoringViewProps> = ({ units, onUpdateU
                 <input
                   type="text"
                   value={hmInput}
+                  onFocus={() => {
+                    isHmFocusedRef.current = true;
+                  }}
+                  onBlur={() => {
+                    isHmFocusedRef.current = false;
+                    if (hmTimerRef.current) {
+                      clearTimeout(hmTimerRef.current);
+                      hmTimerRef.current = null;
+                    }
+                    commitHmUpdate(hmInput);
+                  }}
                   onChange={(e) => handleHMChange(e.target.value)}
                   placeholder="Ketik nilai HM operasional..."
                   className="w-full pl-3.5 pr-10 py-2 text-lg font-black font-mono text-slate-900 bg-white border border-slate-300 rounded-xl focus:ring-2 focus:ring-blue-500 focus:border-blue-500 focus:outline-none transition shadow-inner"

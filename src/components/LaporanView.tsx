@@ -117,21 +117,26 @@ export const LaporanView: React.FC<LaporanViewProps> = ({
     setImageError(null);
 
     try {
+      const remainingSlots = Math.max(0, 4 - uploadedImages.length);
+      if (remainingSlots === 0) {
+        setImageError('Maksimal 4 foto per laporan kerusakan.');
+        return;
+      }
       const newEncodedImages: string[] = [];
-      for (let i = 0; i < files.length; i++) {
+      for (let i = 0; i < files.length && newEncodedImages.length < remainingSlots; i++) {
         const file = files[i];
         if (!file.type.startsWith('image/')) {
           continue;
         }
         // Compress and encode to lightweight Data URI
-        const base64Data = await compressAndEncodeImage(file, 1200, 0.78);
+        const base64Data = await compressAndEncodeImage(file, 720, 0.62);
         newEncodedImages.push(base64Data);
       }
 
       if (newEncodedImages.length === 0) {
         setImageError('Harap pilih file gambar (JPG, PNG, WebP).');
       } else {
-        setUploadedImages((prev) => [...prev, ...newEncodedImages]);
+        setUploadedImages((prev) => [...prev, ...newEncodedImages].slice(0, 4));
         showToast(`${newEncodedImages.length} foto kerusakan berhasil dimuat!`);
       }
     } catch (err) {
@@ -159,8 +164,8 @@ export const LaporanView: React.FC<LaporanViewProps> = ({
     }
 
     const newReport: DamageReport = {
-      id: `dmg-${Date.now()}`,
-      unitId: currentUnit ? currentUnit.id : `u-${Date.now()}`,
+      id: `dmg-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+      unitId: currentUnit ? currentUnit.id : `u-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
       unitCode: currentUnit ? currentUnit.code : selectedUnitCode,
       unitName: currentUnit ? currentUnit.name : 'Boom Sprayer SF PG2',
       personel: currentUnit?.personel || 'PG2',
@@ -178,19 +183,6 @@ export const LaporanView: React.FC<LaporanViewProps> = ({
 
     if (onAddDamageReport) {
       onAddDamageReport(newReport);
-    }
-
-    // Update unit status if critical or moderate
-    if (onUpdateUnit && currentUnit) {
-      const isCritical = damageSeverity.includes('Kritis');
-      onUpdateUnit({
-        ...currentUnit,
-        status: isCritical ? 'Belum siap' : 'Perlu perhatian',
-        progress: isCritical ? 0 : Math.min(currentUnit.progress, 50),
-        notes: `[Kerusakan] ${damageDescription.trim().slice(0, 50)}...`,
-        damageDescription: damageDescription.trim(),
-        damageImages: uploadedImages.length > 0 ? uploadedImages : currentUnit.damageImages,
-      });
     }
 
     showToast(`Keterangan kerusakan ${currentUnit?.code} & foto berhasil ditambahkan ke laporan!`);

@@ -2,7 +2,7 @@ import {
   collection,
   doc,
   getDoc,
-  getDocs,
+  getDocsFromServer,
   setDoc,
   updateDoc,
   deleteDoc,
@@ -11,8 +11,8 @@ import {
   where,
   limit,
   serverTimestamp,
-  writeBatch,
   Timestamp,
+  DocumentReference,
 } from 'firebase/firestore';
 import { User as FirebaseUser } from 'firebase/auth';
 import { db, handleFirestoreError, OperationType } from '../firebase';
@@ -58,6 +58,77 @@ const formatTimestampFallback = (ts: unknown): string => {
   return new Date().toISOString();
 };
 
+const limitImageArray = (images: unknown, maxItems = 4, maxTotalBytes = 550000): string[] | undefined => {
+  if (!Array.isArray(images)) return undefined;
+  const result: string[] = [];
+  let usedBytes = 0;
+  for (const item of images.slice(0, maxItems)) {
+    const s = clip(item, 250000);
+    if (!s) continue;
+    if (usedBytes + s.length > maxTotalBytes) break;
+    result.push(s);
+    usedBytes += s.length;
+  }
+  return result.length > 0 ? result : undefined;
+};
+
+const getErrorCode = (err: unknown): string => {
+  if (err && typeof err === 'object' && 'code' in err) {
+    return String((err as { code?: unknown }).code || '').toLowerCase();
+  }
+  return '';
+};
+
+const isNotFoundError = (err: unknown): boolean => {
+  const code = getErrorCode(err);
+  const msg = err instanceof Error ? err.message.toLowerCase() : String(err).toLowerCase();
+  return code === 'not-found' || code === 'firestore/not-found' || msg.includes('no document to update');
+};
+
+const isCreateRaceError = (err: unknown): boolean => {
+  const code = getErrorCode(err);
+  const msg = err instanceof Error ? err.message.toLowerCase() : String(err).toLowerCase();
+  return (
+    code === 'already-exists' ||
+    code === 'firestore/already-exists' ||
+    code === 'permission-denied' ||
+    code === 'firestore/permission-denied' ||
+    msg.includes('missing or insufficient permissions')
+  );
+};
+
+async function saveSharedDoc(
+  ref: DocumentReference,
+  path: string,
+  buildCreatePayload: () => Record<string, unknown>,
+  buildUpdatePayload: () => Record<string, unknown>
+): Promise<void> {
+  try {
+    // Try updateDoc first so existing docs owned by another device preserve ownerUid/createdAt
+    // without depending on local persistent cache freshness.
+    try {
+      await updateDoc(ref, buildUpdatePayload());
+      return;
+    } catch (updateErr) {
+      if (!isNotFoundError(updateErr)) {
+        throw updateErr;
+      }
+    }
+
+    try {
+      await setDoc(ref, buildCreatePayload());
+    } catch (createErr) {
+      if (isCreateRaceError(createErr)) {
+        await updateDoc(ref, buildUpdatePayload());
+        return;
+      }
+      throw createErr;
+    }
+  } catch (err) {
+    handleFirestoreError(err, OperationType.WRITE, path);
+  }
+}
+
 const serializeUnit = (u: Unit, uid: string, includeCreateFields: boolean) => {
   const id = sanitizeId(u.id);
   const category = u.category === 'Boom Double' ? 'Boom Double' : 'Boom Sprayer';
@@ -89,9 +160,7 @@ const serializeUnit = (u: Unit, uid: string, includeCreateFields: boolean) => {
     engineHours: u.engineHours !== undefined && u.engineHours !== '' ? clip(u.engineHours, 40) : undefined,
     notes: u.notes ? clip(u.notes, 500) : undefined,
     damageDescription: u.damageDescription ? clip(u.damageDescription, 1000) : undefined,
-    damageImages: Array.isArray(u.damageImages)
-      ? u.damageImages.slice(0, 4).map((s) => clip(s, 350000))
-      : undefined,
+    damageImages: limitImageArray(u.damageImages, 4, 550000),
     updatedAt: serverTimestamp(),
   };
 
@@ -245,10 +314,8 @@ const serializeDamageReport = (rep: DamageReport, uid: string, includeCreateFiel
         ? rep.severity
         : 'Sedang (Perlu Perbaikan)',
     description: clip(rep.description, 1200) || '-',
-    imageUrl: rep.imageUrl ? clip(rep.imageUrl, 350000) : undefined,
-    images: Array.isArray(rep.images)
-      ? rep.images.slice(0, 4).map((s) => clip(s, 350000))
-      : undefined,
+    imageUrl: rep.imageUrl ? clip(rep.imageUrl, 250000) : undefined,
+    images: limitImageArray(rep.images, 4, 550000),
     partNeeded: rep.partNeeded ? clip(rep.partNeeded, 300) : undefined,
     status:
       rep.status === 'Menunggu Penanganan' ||
@@ -489,6 +556,7 @@ export interface WorkspaceCallbacks {
   onActivities: (items: InspectionActivity[]) => void;
   onMonthlySummaries: (items: MonthlySummary[]) => void;
   onHmRecords: (items: HmRecord[]) => void;
+  onError?: (collectionName: string, error: unknown) => void;
 }
 
 export function subscribeWorkspaceCollections(callbacks: WorkspaceCallbacks): () => void {
@@ -507,7 +575,11 @@ export function subscribeWorkspaceCollections(callbacks: WorkspaceCallbacks): ()
         onData(items);
       },
       (err) => {
-        handleFirestoreError(err, OperationType.LIST, colName);
+        try {
+          handleFirestoreError(err, OperationType.LIST, colName);
+        } catch (wrappedErr) {
+          callbacks.onError?.(colName, wrappedErr);
+        }
       }
     );
     unsubs.push(unsub);
@@ -760,6 +832,17 @@ export function subscribeWorkspaceCollections(callbacks: WorkspaceCallbacks): ()
   };
 }
 
+async function getCollectionSeedNeeded(colName: string): Promise<boolean> {
+  const q = query(collection(db, colName), where('workspaceId', '==', WORKSPACE_ID), limit(1));
+  try {
+    const serverSnap = await getDocsFromServer(q);
+    return serverSnap.empty;
+  } catch {
+    // If offline or server unreachable, never force a blind seed over potentially existing server docs
+    return false;
+  }
+}
+
 export async function seedWorkspaceIfEmpty(
   uid: string,
   initial: {
@@ -774,69 +857,105 @@ export async function seedWorkspaceIfEmpty(
   }
 ): Promise<void> {
   try {
-    const [existingUnitsSnap, existingHmSnap] = await Promise.all([
-      getDocs(query(collection(db, 'units'), where('workspaceId', '==', WORKSPACE_ID), limit(1))),
-      getDocs(query(collection(db, 'hmRecords'), where('workspaceId', '==', WORKSPACE_ID), limit(1))),
+    const [needUnitsSeed, needHmSeed] = await Promise.all([
+      getCollectionSeedNeeded('units'),
+      initial.hmRecords && initial.hmRecords.length > 0
+        ? getCollectionSeedNeeded('hmRecords')
+        : Promise.resolve(false),
     ]);
 
-    const needUnitsSeed = existingUnitsSnap.empty;
-    const needHmSeed = existingHmSnap.empty && Boolean(initial.hmRecords && initial.hmRecords.length > 0);
     if (!needUnitsSeed && !needHmSeed) return;
 
-    const batch = writeBatch(db);
+    const tasks: Array<Promise<unknown>> = [];
+    const safeSeedDoc = async (colName: string, id: string, payload: Record<string, unknown>) => {
+      try {
+        await setDoc(doc(db, colName, id), payload);
+      } catch (err) {
+        if (isCreateRaceError(err)) return;
+        throw err;
+      }
+    };
+
     if (needUnitsSeed) {
       initial.units.forEach((u) => {
         const id = sanitizeId(u.id);
-        batch.set(doc(db, 'units', id), serializeUnit(u, uid, true));
+        tasks.push(safeSeedDoc('units', id, serializeUnit(u, uid, true)));
       });
-      initial.operators.forEach((op) => {
-        const id = sanitizeId(op.id);
-        batch.set(doc(db, 'operators', id), serializeOperator(op, uid, true));
-      });
-      initial.drivers.forEach((drv) => {
-        const id = sanitizeId(drv.id);
-        batch.set(doc(db, 'drivers', id), serializeDriver(drv, uid, true));
-      });
-      initial.rencanaKerjaList.slice(0, 50).forEach((rk) => {
-        const id = sanitizeId(rk.id);
-        batch.set(doc(db, 'rencanaKerja', id), serializeRencana(rk, uid, true));
-      });
-      initial.realisasiList.slice(0, 50).forEach((rec) => {
-        const id = sanitizeId(rec.id);
-        batch.set(doc(db, 'realisasi', id), serializeRealisasi(rec, uid, true));
-      });
-      initial.damageReports.slice(0, 50).forEach((rep) => {
-        const id = sanitizeId(rep.id);
-        batch.set(doc(db, 'damageReports', id), serializeDamageReport(rep, uid, true));
-      });
-      (initial.activities || []).slice(0, 15).forEach((act) => {
-        const id = sanitizeId(act.id);
-        batch.set(
-          doc(db, 'activities', id),
-          stripUndefined({
-            id,
-            workspaceId: WORKSPACE_ID,
-            ownerUid: uid,
-            unitCode: clip(act.unitCode, 30) || 'UNIT',
-            title: clip(act.title, 200) || 'Pembaruan',
-            timeAgo: act.timeAgo ? clip(act.timeAgo, 50) : 'Baru saja',
-            author: act.author ? clip(act.author, 80) : undefined,
-            type: act.type === 'ready' || act.type === 'warning' ? act.type : 'update',
-            createdAt: serverTimestamp(),
-            updatedAt: serverTimestamp(),
-          })
-        );
-      });
+
+      const [needOps, needDrvs, needRk, needReal, needDmg, needAct] = await Promise.all([
+        getCollectionSeedNeeded('operators'),
+        getCollectionSeedNeeded('drivers'),
+        getCollectionSeedNeeded('rencanaKerja'),
+        getCollectionSeedNeeded('realisasi'),
+        getCollectionSeedNeeded('damageReports'),
+        getCollectionSeedNeeded('activities'),
+      ]);
+
+      if (needOps) {
+        initial.operators.forEach((op) => {
+          const id = sanitizeId(op.id);
+          tasks.push(safeSeedDoc('operators', id, serializeOperator(op, uid, true)));
+        });
+      }
+      if (needDrvs) {
+        initial.drivers.forEach((drv) => {
+          const id = sanitizeId(drv.id);
+          tasks.push(safeSeedDoc('drivers', id, serializeDriver(drv, uid, true)));
+        });
+      }
+      if (needRk) {
+        initial.rencanaKerjaList.slice(0, 50).forEach((rk) => {
+          const id = sanitizeId(rk.id);
+          tasks.push(safeSeedDoc('rencanaKerja', id, serializeRencana(rk, uid, true)));
+        });
+      }
+      if (needReal) {
+        initial.realisasiList.slice(0, 50).forEach((rec) => {
+          const id = sanitizeId(rec.id);
+          tasks.push(safeSeedDoc('realisasi', id, serializeRealisasi(rec, uid, true)));
+        });
+      }
+      if (needDmg) {
+        initial.damageReports.slice(0, 50).forEach((rep) => {
+          const id = sanitizeId(rep.id);
+          tasks.push(safeSeedDoc('damageReports', id, serializeDamageReport(rep, uid, true)));
+        });
+      }
+      if (needAct) {
+        (initial.activities || []).slice(0, 15).forEach((act) => {
+          const id = sanitizeId(act.id);
+          tasks.push(
+            safeSeedDoc(
+              'activities',
+              id,
+              stripUndefined({
+                id,
+                workspaceId: WORKSPACE_ID,
+                ownerUid: uid,
+                unitCode: clip(act.unitCode, 30) || 'UNIT',
+                title: clip(act.title, 200) || 'Pembaruan',
+                timeAgo: act.timeAgo ? clip(act.timeAgo, 50) : 'Baru saja',
+                author: act.author ? clip(act.author, 80) : undefined,
+                type: act.type === 'ready' || act.type === 'warning' ? act.type : 'update',
+                createdAt: serverTimestamp(),
+                updatedAt: serverTimestamp(),
+              })
+            )
+          );
+        });
+      }
     }
 
     if (needHmSeed && initial.hmRecords) {
       initial.hmRecords.slice(0, 50).forEach((hm) => {
         const id = sanitizeId(hm.id);
-        batch.set(doc(db, 'hmRecords', id), serializeHmRecord(hm, uid, true));
+        tasks.push(safeSeedDoc('hmRecords', id, serializeHmRecord(hm, uid, true)));
       });
     }
 
-    await batch.commit();
+    if (tasks.length > 0) {
+      await Promise.all(tasks);
+    }
   } catch (err) {
     handleFirestoreError(err, OperationType.WRITE, 'units');
   }
@@ -846,41 +965,36 @@ export async function upsertUnitDoc(unit: Unit, uid: string): Promise<void> {
   const id = sanitizeId(unit.id);
   const path = `units/${id}`;
   const ref = doc(db, 'units', id);
-  try {
-    const snap = await getDoc(ref);
-    if (!snap.exists()) {
-      await setDoc(ref, serializeUnit(unit, uid, true));
-    } else {
-      await updateDoc(ref, serializeUnit(unit, uid, false));
-    }
-  } catch (err) {
-    handleFirestoreError(err, OperationType.WRITE, path);
-  }
+  await saveSharedDoc(
+    ref,
+    path,
+    () => serializeUnit(unit, uid, true),
+    () => serializeUnit(unit, uid, false)
+  );
 }
 
 export async function createOperatorDoc(op: Operator, uid: string): Promise<void> {
   const id = sanitizeId(op.id);
-  try {
-    await setDoc(doc(db, 'operators', id), serializeOperator(op, uid, true));
-  } catch (err) {
-    handleFirestoreError(err, OperationType.CREATE, `operators/${id}`);
-  }
+  const path = `operators/${id}`;
+  const ref = doc(db, 'operators', id);
+  await saveSharedDoc(
+    ref,
+    path,
+    () => serializeOperator(op, uid, true),
+    () => serializeOperator(op, uid, false)
+  );
 }
 
 export async function upsertRencanaDoc(rk: RencanaKerja, uid: string): Promise<void> {
   const id = sanitizeId(rk.id);
   const path = `rencanaKerja/${id}`;
   const ref = doc(db, 'rencanaKerja', id);
-  try {
-    const snap = await getDoc(ref);
-    if (!snap.exists()) {
-      await setDoc(ref, serializeRencana(rk, uid, true));
-    } else {
-      await updateDoc(ref, serializeRencana(rk, uid, false));
-    }
-  } catch (err) {
-    handleFirestoreError(err, OperationType.WRITE, path);
-  }
+  await saveSharedDoc(
+    ref,
+    path,
+    () => serializeRencana(rk, uid, true),
+    () => serializeRencana(rk, uid, false)
+  );
 }
 
 export async function deleteRencanaDoc(id: string): Promise<void> {
@@ -896,16 +1010,12 @@ export async function upsertRealisasiDoc(rec: RealisasiRecord, uid: string): Pro
   const id = sanitizeId(rec.id);
   const path = `realisasi/${id}`;
   const ref = doc(db, 'realisasi', id);
-  try {
-    const snap = await getDoc(ref);
-    if (!snap.exists()) {
-      await setDoc(ref, serializeRealisasi(rec, uid, true));
-    } else {
-      await updateDoc(ref, serializeRealisasi(rec, uid, false));
-    }
-  } catch (err) {
-    handleFirestoreError(err, OperationType.WRITE, path);
-  }
+  await saveSharedDoc(
+    ref,
+    path,
+    () => serializeRealisasi(rec, uid, true),
+    () => serializeRealisasi(rec, uid, false)
+  );
 }
 
 export async function deleteRealisasiDoc(id: string): Promise<void> {
@@ -921,16 +1031,12 @@ export async function upsertDamageReportDoc(rep: DamageReport, uid: string): Pro
   const id = sanitizeId(rep.id);
   const path = `damageReports/${id}`;
   const ref = doc(db, 'damageReports', id);
-  try {
-    const snap = await getDoc(ref);
-    if (!snap.exists()) {
-      await setDoc(ref, serializeDamageReport(rep, uid, true));
-    } else {
-      await updateDoc(ref, serializeDamageReport(rep, uid, false));
-    }
-  } catch (err) {
-    handleFirestoreError(err, OperationType.WRITE, path);
-  }
+  await saveSharedDoc(
+    ref,
+    path,
+    () => serializeDamageReport(rep, uid, true),
+    () => serializeDamageReport(rep, uid, false)
+  );
 }
 
 export async function deleteDamageReportDoc(id: string): Promise<void> {
@@ -969,9 +1075,8 @@ export async function upsertMonthlySummaryDoc(summary: MonthlySummary, uid: stri
   const mKey = summary.monthKey.match(/^\d{4}-\d{2}$/) ? summary.monthKey : parseDateToInfo().monthKey;
   const path = `monthlySummaries/${mKey}`;
   const ref = doc(db, 'monthlySummaries', mKey);
-  try {
-    const snap = await getDoc(ref);
-    const payload = stripUndefined({
+  const buildUpdatePayload = () =>
+    stripUndefined({
       monthKey: mKey,
       workspaceId: WORKSPACE_ID,
       label: clip(summary.label || parseMonthKey(mKey).label, 40),
@@ -982,34 +1087,28 @@ export async function upsertMonthlySummaryDoc(summary: MonthlySummary, uid: stri
       updatedBy: summary.updatedBy ? clip(summary.updatedBy, 120) : undefined,
       updatedAt: serverTimestamp(),
     });
-    if (!snap.exists()) {
-      await setDoc(ref, {
-        ...payload,
-        ownerUid: uid,
-        createdAt: serverTimestamp(),
-      });
-    } else {
-      await updateDoc(ref, payload);
-    }
-  } catch (err) {
-    handleFirestoreError(err, OperationType.WRITE, path);
-  }
+  await saveSharedDoc(
+    ref,
+    path,
+    () => ({
+      ...buildUpdatePayload(),
+      ownerUid: uid,
+      createdAt: serverTimestamp(),
+    }),
+    buildUpdatePayload
+  );
 }
 
 export async function upsertHmRecordDoc(rec: HmRecord, uid: string): Promise<void> {
   const id = sanitizeId(rec.id);
   const path = `hmRecords/${id}`;
   const ref = doc(db, 'hmRecords', id);
-  try {
-    const snap = await getDoc(ref);
-    if (!snap.exists()) {
-      await setDoc(ref, serializeHmRecord(rec, uid, true));
-    } else {
-      await updateDoc(ref, serializeHmRecord(rec, uid, false));
-    }
-  } catch (err) {
-    handleFirestoreError(err, OperationType.WRITE, path);
-  }
+  await saveSharedDoc(
+    ref,
+    path,
+    () => serializeHmRecord(rec, uid, true),
+    () => serializeHmRecord(rec, uid, false)
+  );
 }
 
 export async function deleteHmRecordDoc(id: string): Promise<void> {

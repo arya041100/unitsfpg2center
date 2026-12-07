@@ -107,18 +107,23 @@ export const KerusakanView: React.FC<KerusakanViewProps> = ({
     setImageError(null);
 
     try {
+      const remainingSlots = Math.max(0, 4 - formImages.length);
+      if (remainingSlots === 0) {
+        setImageError('Maksimal 4 foto per laporan kerusakan.');
+        return;
+      }
       const newImages: string[] = [];
-      for (let i = 0; i < files.length; i++) {
+      for (let i = 0; i < files.length && newImages.length < remainingSlots; i++) {
         const file = files[i];
         if (!file.type.startsWith('image/')) continue;
-        const base64Data = await compressAndEncodeImage(file, 1200, 0.78);
+        const base64Data = await compressAndEncodeImage(file, 720, 0.62);
         newImages.push(base64Data);
       }
 
       if (newImages.length === 0) {
         setImageError('Pilih file gambar valid (JPG, PNG).');
       } else {
-        setFormImages((prev) => [...prev, ...newImages]);
+        setFormImages((prev) => [...prev, ...newImages].slice(0, 4));
         showToast(`${newImages.length} foto kerusakan berhasil dipilih!`);
       }
     } catch (err) {
@@ -142,7 +147,7 @@ export const KerusakanView: React.FC<KerusakanViewProps> = ({
     }
 
     const newReport: DamageReport = {
-      id: `dmg-${Date.now()}`,
+      id: `dmg-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
       unitId: currentSelectedUnit.id,
       unitCode: currentSelectedUnit.code,
       unitName: currentSelectedUnit.name,
@@ -161,26 +166,9 @@ export const KerusakanView: React.FC<KerusakanViewProps> = ({
 
     onAddDamageReport(newReport);
 
-    // If critical, update unit status to 'Belum siap'
     if (formSeverity.includes('Kritis')) {
-      onUpdateUnit({
-        ...currentSelectedUnit,
-        status: 'Belum siap',
-        progress: 0,
-        notes: `Kerusakan Kritis: ${formDescription.trim().slice(0, 50)}...`,
-        damageDescription: formDescription.trim(),
-        damageImages: formImages.length > 0 ? formImages : undefined,
-      });
       showToast(`Laporan kerusakan ${currentSelectedUnit.code} tersimpan! Status unit otomatis diubah ke Belum Siap.`);
     } else if (formSeverity.includes('Sedang')) {
-      onUpdateUnit({
-        ...currentSelectedUnit,
-        status: 'Perlu perhatian',
-        progress: Math.min(currentSelectedUnit.progress, 50),
-        notes: `Perbaikan diperlukan: ${formDescription.trim().slice(0, 50)}...`,
-        damageDescription: formDescription.trim(),
-        damageImages: formImages.length > 0 ? formImages : undefined,
-      });
       showToast(`Laporan kerusakan ${currentSelectedUnit.code} tersimpan! Status unit: Perlu Perhatian.`);
     } else {
       showToast(`Laporan kerusakan ringan unit ${currentSelectedUnit.code} berhasil dicatat.`);
