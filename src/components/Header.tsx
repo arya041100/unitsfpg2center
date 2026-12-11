@@ -81,7 +81,9 @@ export const Header: React.FC<HeaderProps> = ({
       case 'kerusakan':
         return 'Data Kerusakan Unit';
       case 'laporan':
-        return 'Laporan';
+        return 'Laporan Kesiapan & Kerusakan';
+      case 'laporan-driver':
+        return 'LPJ & Check List Driver';
       case 'jadwal':
         return 'Jadwal Pemeriksaan';
       default:

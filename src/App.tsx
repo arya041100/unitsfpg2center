@@ -17,6 +17,8 @@ import {
   upsertMonthlySummaryDoc,
   upsertHmRecordDoc,
   deleteHmRecordDoc,
+  upsertDriverReportDoc,
+  deleteDriverReportDoc,
 } from './services/firestoreService';
 import {
   parseDateToInfo,
@@ -37,9 +39,10 @@ import { RencanaKerjaView } from './components/RencanaKerjaView';
 import { RealisasiView } from './components/RealisasiView';
 import { InputHmView } from './components/InputHmView';
 import { RealHmView } from './components/RealHmView';
+import { LaporanDriverView } from './components/LaporanDriverView';
 import { OfflineIndicator } from './components/OfflineIndicator';
 import { INITIAL_UNITS, INITIAL_OPERATORS, INITIAL_DRIVERS, INITIAL_ACTIVITIES, INITIAL_DAMAGE_REPORTS, INITIAL_RENCANA_KERJA, INITIAL_REALISASI_RECORDS, INITIAL_HM_RECORDS } from './data/mockData';
-import { Unit, Operator, Driver, InspectionActivity, DamageReport, UserAuth, RencanaKerja, RealisasiRecord, MonthlySummary, HmRecord } from './types';
+import { Unit, Operator, Driver, InspectionActivity, DamageReport, UserAuth, RencanaKerja, RealisasiRecord, MonthlySummary, HmRecord, DriverWorkReport } from './types';
 import { Compass, LayoutGrid, CalendarRange, ClipboardCheck, Wrench, Loader2, AlertCircle, X } from 'lucide-react';
 
 // Driver names that must NEVER be in Crew Mandor list
@@ -194,6 +197,14 @@ export default function App() {
     return INITIAL_HM_RECORDS;
   });
 
+  const [driverReports, setDriverReports] = useState<DriverWorkReport[]>(() => {
+    try {
+      const saved = localStorage.getItem('sf_pg2_driver_reports_v1');
+      if (saved) return JSON.parse(saved);
+    } catch (e) {}
+    return [];
+  });
+
   // Latest local state refs for initial cloud seeding when signed in
   const latestDataRef = useRef({
     units,
@@ -273,6 +284,12 @@ export default function App() {
       localStorage.setItem('sf_pg2_hm_v1', JSON.stringify(hmRecords));
     } catch (e) {}
   }, [hmRecords]);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem('sf_pg2_driver_reports_v1', JSON.stringify(driverReports));
+    } catch (e) {}
+  }, [driverReports]);
 
   const uidSuffix = () => Math.random().toString(36).slice(2, 6);
 
@@ -394,6 +411,9 @@ export default function App() {
       onHmRecords: (items) => {
         setHmRecords(items);
       },
+      onDriverReports: (items) => {
+        setDriverReports(items);
+      },
       onError: (colName, err) => {
         reportSyncFailure(`sinkronisasi (${colName})`, err);
       },
@@ -418,8 +438,9 @@ export default function App() {
     realisasiList.forEach((r) => set.add(parseDateToInfo(r.tanggalRealisasi || r.tanggalRencana).ddmmyyyy));
     damageReports.forEach((d) => set.add(parseDateToInfo(d.dateReported).ddmmyyyy));
     hmRecords.forEach((h) => set.add(parseDateToInfo(h.tanggal).ddmmyyyy));
+    driverReports.forEach((dr) => set.add(parseDateToInfo(dr.tanggal).ddmmyyyy));
     return Array.from(set);
-  }, [rencanaKerjaList, realisasiList, damageReports, hmRecords]);
+  }, [rencanaKerjaList, realisasiList, damageReports, hmRecords, driverReports]);
 
   const handleHeaderDateChange = (dateStr: string) => {
     setSelectedDate(dateStr);
@@ -606,6 +627,29 @@ export default function App() {
       deleteHmRecordDoc(id).catch((e) =>
         reportSyncFailure('penghapusan data HM', e)
       );
+    }
+  };
+
+  const handleSaveDriverReport = (report: DriverWorkReport, isNew: boolean) => {
+    const activeFbUser = firebaseUser || auth.currentUser;
+    setDriverReports((prev) => {
+      const exists = prev.some((r) => r.id === report.id);
+      return exists ? prev.map((r) => (r.id === report.id ? report : r)) : [report, ...prev];
+    });
+    if (activeFbUser) {
+      upsertDriverReportDoc(report, activeFbUser.uid, isNew)
+        .then(() => setSyncError(null))
+        .catch((e) => reportSyncFailure('laporan kerja & check list driver', e));
+    }
+  };
+
+  const handleDeleteDriverReport = (id: string) => {
+    const activeFbUser = firebaseUser || auth.currentUser;
+    setDriverReports((prev) => prev.filter((r) => r.id !== id));
+    if (activeFbUser) {
+      deleteDriverReportDoc(id)
+        .then(() => setSyncError(null))
+        .catch((e) => reportSyncFailure('penghapusan laporan driver', e));
     }
   };
 
@@ -910,6 +954,7 @@ export default function App() {
         readyCount={readyCount}
         damageCount={activeDamageCount}
         hmCount={hmRecords.filter((h) => (h.monthKey || parseDateToInfo(h.tanggal).monthKey) === selectedMonthKey).length}
+        driverReportsCount={driverReports.length}
         currentUser={currentUser}
         onOpenLogin={() => setIsLoginModalOpen(true)}
         onLogout={handleLogout}
@@ -1097,6 +1142,19 @@ export default function App() {
               onUpdateUnit={handleUpdateUnit}
               onUpdateDamageReportStatus={handleUpdateDamageReportStatus}
               onDeleteDamageReport={handleDeleteDamageReport}
+            />
+          )}
+
+          {currentTab === 'laporan-driver' && (
+            <LaporanDriverView
+              reports={driverReports}
+              units={units}
+              drivers={drivers}
+              operators={operators}
+              selectedDate={selectedDate}
+              currentUserName={currentUser?.name}
+              onSaveReport={handleSaveDriverReport}
+              onDeleteReport={handleDeleteDriverReport}
             />
           )}
 

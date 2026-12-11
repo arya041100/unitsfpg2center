@@ -28,6 +28,9 @@ import {
   InspectionActivity,
   MonthlySummary,
   HmRecord,
+  DriverWorkReport,
+  DriverActivityTimeEntry,
+  DriverDamageRow,
 } from '../types';
 import { parseDateToInfo, parseMonthKey } from '../utils/dateUtils';
 
@@ -435,6 +438,83 @@ const serializeHmRecord = (rec: HmRecord, uid: string, includeCreateFields: bool
   return stripUndefined(base);
 };
 
+const serializeDriverReport = (rep: DriverWorkReport, uid: string, includeCreateFields: boolean) => {
+  const id = sanitizeId(rep.id);
+  const dateInfo = parseDateToInfo(rep.tanggal);
+  const cleanActivities = (rep.activityTimes || []).slice(0, 20).map((a) => ({
+    key: clip(a.key, 60),
+    slots: Array.isArray(a.slots)
+      ? Array.from(new Set(a.slots.filter((s) => typeof s === 'number' && s >= 0 && s <= 47))).sort((x, y) => x - y)
+      : [],
+    totalJam: Math.max(0, Number(a.totalJam) || 0),
+  }));
+
+  const cleanChecklist: Record<string, '0' | '1' | ''> = {};
+  if (rep.checklist && typeof rep.checklist === 'object') {
+    for (const [k, v] of Object.entries(rep.checklist).slice(0, 40)) {
+      const ck = clip(k, 10);
+      if (ck) {
+        cleanChecklist[ck] = v === '0' || v === '1' ? v : '';
+      }
+    }
+  }
+
+  const cleanDamageRows = (rep.damageRows || []).slice(0, 20).map((row, idx) => ({
+    id: clip(row.id || `dmg-${idx + 1}`, 60),
+    jenisKerusakan: clip(row.jenisKerusakan, 200),
+    gejalaAwal: clip(row.gejalaAwal, 200),
+    penyebab: clip(row.penyebab, 200),
+  }));
+
+  const base: Record<string, unknown> = {
+    id,
+    workspaceId: WORKSPACE_ID,
+    driverName: clip(rep.driverName, 80) || 'Driver SF PG2',
+    unitCode: clip(rep.unitCode, 30) || 'UNIT',
+    unitDigits: rep.unitDigits !== undefined ? clip(rep.unitDigits, 10) : undefined,
+    shiftType: rep.shiftType === 'Malam' ? 'Malam' : 'Siang',
+    kasieName: rep.kasieName !== undefined ? clip(rep.kasieName, 80) : undefined,
+    tugasOperasi: clip(rep.tugasOperasi, 160),
+    lokasiKerja: clip(rep.lokasiKerja, 100),
+    tanggal: clip(rep.tanggal || dateInfo.ddmmyyyy, 30),
+    monthKey: dateInfo.monthKey,
+    activityTimes: cleanActivities,
+    totalJam: Math.max(0, Math.min(24, Number(rep.totalJam) || 0)),
+    hmAwal: rep.hmAwal !== undefined ? clip(rep.hmAwal, 30) : undefined,
+    hmAkhir: rep.hmAkhir !== undefined ? clip(rep.hmAkhir, 30) : undefined,
+    bbmSolar: rep.bbmSolar !== undefined ? clip(rep.bbmSolar, 20) : undefined,
+    oliMesin: rep.oliMesin !== undefined ? clip(rep.oliMesin, 20) : undefined,
+    oliPto: rep.oliPto !== undefined ? clip(rep.oliPto, 20) : undefined,
+    oliTransmisi: rep.oliTransmisi !== undefined ? clip(rep.oliTransmisi, 20) : undefined,
+    oliAxle: rep.oliAxle !== undefined ? clip(rep.oliAxle, 20) : undefined,
+    oliHidrolik: rep.oliHidrolik !== undefined ? clip(rep.oliHidrolik, 20) : undefined,
+    oliPompaAir: rep.oliPompaAir !== undefined ? clip(rep.oliPompaAir, 20) : undefined,
+    grease: rep.grease !== undefined ? clip(rep.grease, 20) : undefined,
+    pressureGroundDrive: rep.pressureGroundDrive !== undefined ? clip(rep.pressureGroundDrive, 20) : undefined,
+    pressureSpray: rep.pressureSpray !== undefined ? clip(rep.pressureSpray, 20) : undefined,
+    pressureVane: rep.pressureVane !== undefined ? clip(rep.pressureVane, 20) : undefined,
+    catatanPerbaikan1: rep.catatanPerbaikan1 !== undefined ? clip(rep.catatanPerbaikan1, 300) : undefined,
+    catatanPerbaikan2: rep.catatanPerbaikan2 !== undefined ? clip(rep.catatanPerbaikan2, 300) : undefined,
+    tindakanOffTime: rep.tindakanOffTime !== undefined ? clip(rep.tindakanOffTime, 300) : undefined,
+    kabagName: rep.kabagName !== undefined ? clip(rep.kabagName, 80) : undefined,
+    kasieApprovalName: rep.kasieApprovalName !== undefined ? clip(rep.kasieApprovalName, 80) : undefined,
+    adminName: rep.adminName !== undefined ? clip(rep.adminName, 80) : undefined,
+    dibuatTanggal: rep.dibuatTanggal !== undefined ? clip(rep.dibuatTanggal, 40) : undefined,
+    driverSignName: rep.driverSignName !== undefined ? clip(rep.driverSignName, 80) : undefined,
+    checklist: cleanChecklist,
+    damageRows: cleanDamageRows,
+    tindakanDiambil: rep.tindakanDiambil !== undefined ? clip(rep.tindakanDiambil, 600) : undefined,
+    diperiksaKasieName: rep.diperiksaKasieName !== undefined ? clip(rep.diperiksaKasieName, 80) : undefined,
+    updatedAt: serverTimestamp(),
+  };
+
+  if (includeCreateFields) {
+    base.ownerUid = uid;
+    base.createdAt = serverTimestamp();
+  }
+  return stripUndefined(base);
+};
+
 export type UserRoleType = 'Admin SF PG2' | 'Admin' | 'KaSie SF PG2' | 'Kabag SF PG2' | 'Operator Lapangan';
 
 export const PENDING_PROFILE_STORAGE_KEY = 'sf_pg2_pending_profile';
@@ -598,6 +678,7 @@ export interface WorkspaceCallbacks {
   onActivities: (items: InspectionActivity[]) => void;
   onMonthlySummaries: (items: MonthlySummary[]) => void;
   onHmRecords: (items: HmRecord[]) => void;
+  onDriverReports?: (items: DriverWorkReport[]) => void;
   onError?: (collectionName: string, error: unknown) => void;
 }
 
@@ -868,6 +949,59 @@ export function subscribeWorkspaceCollections(callbacks: WorkspaceCallbacks): ()
       callbacks.onHmRecords(items);
     }
   );
+
+  if (callbacks.onDriverReports) {
+    listen<DriverWorkReport>(
+      'driverReports',
+      (d, id) => ({
+        id,
+        driverName: String(d.driverName || ''),
+        unitCode: String(d.unitCode || ''),
+        unitDigits: d.unitDigits ? String(d.unitDigits) : '',
+        shiftType: d.shiftType === 'Malam' ? 'Malam' : 'Siang',
+        kasieName: d.kasieName ? String(d.kasieName) : '',
+        tugasOperasi: String(d.tugasOperasi || ''),
+        lokasiKerja: String(d.lokasiKerja || ''),
+        tanggal: String(d.tanggal || ''),
+        monthKey: d.monthKey ? String(d.monthKey) : undefined,
+        activityTimes: Array.isArray(d.activityTimes) ? (d.activityTimes as DriverActivityTimeEntry[]) : [],
+        totalJam: Number(d.totalJam ?? 0),
+        hmAwal: d.hmAwal ? String(d.hmAwal) : '',
+        hmAkhir: d.hmAkhir ? String(d.hmAkhir) : '',
+        bbmSolar: d.bbmSolar ? String(d.bbmSolar) : '',
+        oliMesin: d.oliMesin ? String(d.oliMesin) : '',
+        oliPto: d.oliPto ? String(d.oliPto) : '',
+        oliTransmisi: d.oliTransmisi ? String(d.oliTransmisi) : '',
+        oliAxle: d.oliAxle ? String(d.oliAxle) : '',
+        oliHidrolik: d.oliHidrolik ? String(d.oliHidrolik) : '',
+        oliPompaAir: d.oliPompaAir ? String(d.oliPompaAir) : '',
+        grease: d.grease ? String(d.grease) : '',
+        pressureGroundDrive: d.pressureGroundDrive ? String(d.pressureGroundDrive) : '',
+        pressureSpray: d.pressureSpray ? String(d.pressureSpray) : '',
+        pressureVane: d.pressureVane ? String(d.pressureVane) : '',
+        catatanPerbaikan1: d.catatanPerbaikan1 ? String(d.catatanPerbaikan1) : '',
+        catatanPerbaikan2: d.catatanPerbaikan2 ? String(d.catatanPerbaikan2) : '',
+        tindakanOffTime: d.tindakanOffTime ? String(d.tindakanOffTime) : '',
+        kabagName: d.kabagName ? String(d.kabagName) : '',
+        kasieApprovalName: d.kasieApprovalName ? String(d.kasieApprovalName) : '',
+        adminName: d.adminName ? String(d.adminName) : '',
+        dibuatTanggal: d.dibuatTanggal ? String(d.dibuatTanggal) : '',
+        driverSignName: d.driverSignName ? String(d.driverSignName) : '',
+        checklist:
+          d.checklist && typeof d.checklist === 'object'
+            ? (d.checklist as Record<string, '0' | '1' | ''>)
+            : {},
+        damageRows: Array.isArray(d.damageRows) ? (d.damageRows as DriverDamageRow[]) : [],
+        tindakanDiambil: d.tindakanDiambil ? String(d.tindakanDiambil) : '',
+        diperiksaKasieName: d.diperiksaKasieName ? String(d.diperiksaKasieName) : '',
+        createdAt: formatTimestampFallback(d.createdAt),
+      }),
+      (items) => {
+        items.sort((a, b) => (b.createdAt || '').localeCompare(a.createdAt || ''));
+        callbacks.onDriverReports?.(items);
+      }
+    );
+  }
 
   return () => {
     unsubs.forEach((u) => u());
@@ -1166,3 +1300,26 @@ export async function deleteHmRecordDoc(id: string): Promise<void> {
     handleFirestoreError(err, OperationType.DELETE, `hmRecords/${safeId}`);
   }
 }
+
+export async function upsertDriverReportDoc(rep: DriverWorkReport, uid: string, isNew = false): Promise<void> {
+  const id = sanitizeId(rep.id);
+  const path = `driverReports/${id}`;
+  const ref = doc(db, 'driverReports', id);
+  await saveSharedDoc(
+    ref,
+    path,
+    () => serializeDriverReport(rep, uid, true),
+    () => serializeDriverReport(rep, uid, false),
+    isNew
+  );
+}
+
+export async function deleteDriverReportDoc(id: string): Promise<void> {
+  const safeId = sanitizeId(id);
+  try {
+    await deleteDoc(doc(db, 'driverReports', safeId));
+  } catch (err) {
+    handleFirestoreError(err, OperationType.DELETE, `driverReports/${safeId}`);
+  }
+}
+

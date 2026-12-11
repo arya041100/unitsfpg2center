@@ -14,7 +14,9 @@ import {
   ClipboardCheck,
   X,
   Gauge,
-  Clock
+  Clock,
+  ChevronDown,
+  ClipboardList
 } from 'lucide-react';
 import { UserAuth } from '../types';
 
@@ -25,6 +27,7 @@ interface SidebarProps {
   readyCount: number;
   damageCount?: number;
   hmCount?: number;
+  driverReportsCount?: number;
   currentUser: UserAuth | null;
   onOpenLogin: () => void;
   onLogout: () => void;
@@ -39,12 +42,14 @@ export const Sidebar: React.FC<SidebarProps> = ({
   readyCount,
   damageCount = 0,
   hmCount = 0,
+  driverReportsCount = 0,
   currentUser,
   onOpenLogin,
   onLogout,
   isMobileOpen = false,
   onCloseMobile,
 }) => {
+  const [isLaporanOpen, setIsLaporanOpen] = React.useState(true);
   const mainMenuItems = [
     { id: 'overview', label: 'Overview', icon: Compass, count: null },
     { id: 'data-unit', label: 'Data Unit', icon: LayoutGrid, count: unitCount, highlight: true },
@@ -54,8 +59,9 @@ export const Sidebar: React.FC<SidebarProps> = ({
     { id: 'real-hm', label: 'Real HM', icon: Clock, count: hmCount > 0 ? hmCount : null },
     { id: 'kerusakan', label: 'Data Kerusakan Unit', icon: Wrench, count: damageCount > 0 ? damageCount : null, alert: damageCount > 0 },
     { id: 'monitoring', label: 'Monitoring Kesiapan', icon: Activity, count: null },
-    { id: 'laporan', label: 'Laporan', icon: FileText, count: damageCount > 0 ? damageCount : null, alert: damageCount > 0 },
   ];
+
+  const isLaporanSectionActive = currentTab === 'laporan' || currentTab === 'laporan-driver';
 
   const adminMenuItems: { id: string; label: string; icon: React.ElementType; badgeText?: string }[] = [
     { id: 'jadwal', label: 'Jadwal Pemeriksaan', icon: Calendar },
@@ -141,6 +147,93 @@ export const Sidebar: React.FC<SidebarProps> = ({
                 </button>
               );
             })}
+
+            {/* Kolom Laporan (Grouped Menu) */}
+            <div className="pt-0.5">
+              <button
+                type="button"
+                onClick={() => setIsLaporanOpen((prev) => !prev)}
+                className={`w-full flex items-center justify-between px-3 py-2.5 rounded-xl text-sm font-medium transition-all cursor-pointer ${
+                  isLaporanSectionActive
+                    ? 'bg-orange-50/70 text-orange-700 font-bold'
+                    : 'text-slate-600 hover:bg-slate-50 hover:text-slate-900'
+                }`}
+              >
+                <div className="flex items-center gap-3 min-w-0">
+                  <FileText className={`w-4 h-4 shrink-0 ${isLaporanSectionActive ? 'text-orange-500' : 'text-slate-400'}`} />
+                  <span className="truncate">Laporan</span>
+                </div>
+                <div className="flex items-center gap-1.5 shrink-0">
+                  {damageCount > 0 && (
+                    <span className="text-[10px] px-1.5 py-0.5 rounded-full font-bold bg-rose-100 text-rose-700">
+                      {damageCount}
+                    </span>
+                  )}
+                  <ChevronDown
+                    className={`w-3.5 h-3.5 text-slate-400 transition-transform duration-200 ${
+                      isLaporanOpen ? 'rotate-180' : ''
+                    }`}
+                  />
+                </div>
+              </button>
+
+              {isLaporanOpen && (
+                <div className="mt-1 ml-4 pl-2.5 border-l-2 border-slate-100 space-y-1">
+                  <button
+                    type="button"
+                    onClick={() => handleTabClick('laporan')}
+                    className={`w-full flex items-center justify-between px-2.5 py-2 rounded-xl text-xs font-medium transition-all cursor-pointer ${
+                      currentTab === 'laporan'
+                        ? 'bg-orange-50 text-orange-600 shadow-xs font-bold'
+                        : 'text-slate-600 hover:bg-slate-50 hover:text-slate-900'
+                    }`}
+                  >
+                    <span className="truncate">Kesiapan &amp; Kerusakan</span>
+                    {damageCount > 0 && (
+                      <span
+                        className={`text-[11px] px-1.5 py-0.5 rounded-full font-semibold shrink-0 ${
+                          currentTab === 'laporan'
+                            ? 'bg-orange-200/60 text-orange-800'
+                            : 'bg-slate-100 text-slate-600'
+                        }`}
+                      >
+                        {damageCount}
+                      </span>
+                    )}
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => handleTabClick('laporan-driver')}
+                    className={`w-full flex items-center justify-between px-2.5 py-2 rounded-xl text-xs font-medium transition-all cursor-pointer ${
+                      currentTab === 'laporan-driver'
+                        ? 'bg-orange-50 text-orange-600 shadow-xs font-bold'
+                        : 'text-slate-600 hover:bg-slate-50 hover:text-slate-900'
+                    }`}
+                  >
+                    <div className="flex items-center gap-1.5 min-w-0">
+                      <ClipboardList
+                        className={`w-3.5 h-3.5 shrink-0 ${
+                          currentTab === 'laporan-driver' ? 'text-orange-500' : 'text-slate-400'
+                        }`}
+                      />
+                      <span className="truncate">LPJ &amp; Check List Driver</span>
+                    </div>
+                    <span
+                      className={`text-[10px] px-1.5 py-0.5 rounded-full font-bold shrink-0 ${
+                        currentTab === 'laporan-driver'
+                          ? 'bg-orange-200/70 text-orange-800'
+                          : driverReportsCount > 0
+                            ? 'bg-slate-100 text-slate-600'
+                            : 'bg-orange-100 text-orange-700'
+                      }`}
+                    >
+                      {driverReportsCount > 0 ? driverReportsCount : 'Form'}
+                    </span>
+                  </button>
+                </div>
+              )}
+            </div>
           </nav>
         </div>
 

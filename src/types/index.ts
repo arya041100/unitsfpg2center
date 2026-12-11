@@ -202,3 +202,58 @@ export interface HmRecord {
   posisiMalam: string;
   createdAt?: string;
 }
+
+export interface DriverActivityTimeEntry {
+  key: string;
+  slots: number[]; // indices 0..47 (15-min intervals across 12h shift)
+  totalJam: number;
+}
+
+export interface DriverDamageRow {
+  id: string;
+  jenisKerusakan: string;
+  gejalaAwal: string;
+  penyebab: string;
+}
+
+export interface DriverWorkReport {
+  id: string;
+  driverName: string;
+  unitCode: string;
+  unitDigits?: string;
+  shiftType: 'Siang' | 'Malam';
+  kasieName?: string;
+  tugasOperasi: string;
+  lokasiKerja: string;
+  tanggal: string; // 'DD-MM-YYYY'
+  monthKey?: string; // 'YYYY-MM'
+  activityTimes: DriverActivityTimeEntry[];
+  totalJam: number;
+  hmAwal?: string;
+  hmAkhir?: string;
+  bbmSolar?: string;
+  oliMesin?: string;
+  oliPto?: string;
+  oliTransmisi?: string;
+  oliAxle?: string;
+  oliHidrolik?: string;
+  oliPompaAir?: string;
+  grease?: string;
+  pressureGroundDrive?: string;
+  pressureSpray?: string;
+  pressureVane?: string;
+  catatanPerbaikan1?: string;
+  catatanPerbaikan2?: string;
+  tindakanOffTime?: string;
+  kabagName?: string;
+  kasieApprovalName?: string;
+  adminName?: string;
+  dibuatTanggal?: string;
+  driverSignName?: string;
+  checklist: Record<string, '0' | '1' | ''>;
+  damageRows: DriverDamageRow[];
+  tindakanDiambil?: string;
+  diperiksaKasieName?: string;
+  createdAt?: string;
+}
+

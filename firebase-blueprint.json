@@ -271,6 +271,55 @@
         "updatedAt": { "type": "string", "format": "date-time" }
       },
       "required": ["id", "workspaceId", "ownerUid", "tanggal", "unitCode", "createdAt", "updatedAt"]
+    },
+    "DriverWorkReport": {
+      "title": "DriverWorkReport",
+      "description": "Surat Perintah & Laporan Hasil Kerja Driver Boom Spraying & Forcing beserta Daily Check List Boom Sprayer Cameco (F/FS/OSF/D.01).",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "workspaceId": { "type": "string", "enum": ["sf-pg2"] },
+        "ownerUid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "driverName": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "unitCode": { "type": "string", "minLength": 1, "maxLength": 30 },
+        "unitDigits": { "type": "string", "maxLength": 10 },
+        "shiftType": { "type": "string", "enum": ["Siang", "Malam"] },
+        "kasieName": { "type": "string", "maxLength": 80 },
+        "tugasOperasi": { "type": "string", "maxLength": 160 },
+        "lokasiKerja": { "type": "string", "maxLength": 100 },
+        "tanggal": { "type": "string", "minLength": 1, "maxLength": 30 },
+        "monthKey": { "type": "string", "pattern": "^\\d{4}-\\d{2}$", "maxLength": 7 },
+        "activityTimes": { "type": "array", "description": "Maks 20 baris waktu penggunaan mesin (15-menit slot)" },
+        "totalJam": { "type": "number" },
+        "hmAwal": { "type": "string", "maxLength": 30 },
+        "hmAkhir": { "type": "string", "maxLength": 30 },
+        "bbmSolar": { "type": "string", "maxLength": 20 },
+        "oliMesin": { "type": "string", "maxLength": 20 },
+        "oliPto": { "type": "string", "maxLength": 20 },
+        "oliTransmisi": { "type": "string", "maxLength": 20 },
+        "oliAxle": { "type": "string", "maxLength": 20 },
+        "oliHidrolik": { "type": "string", "maxLength": 20 },
+        "oliPompaAir": { "type": "string", "maxLength": 20 },
+        "grease": { "type": "string", "maxLength": 20 },
+        "pressureGroundDrive": { "type": "string", "maxLength": 20 },
+        "pressureSpray": { "type": "string", "maxLength": 20 },
+        "pressureVane": { "type": "string", "maxLength": 20 },
+        "catatanPerbaikan1": { "type": "string", "maxLength": 300 },
+        "catatanPerbaikan2": { "type": "string", "maxLength": 300 },
+        "tindakanOffTime": { "type": "string", "maxLength": 300 },
+        "kabagName": { "type": "string", "maxLength": 80 },
+        "kasieApprovalName": { "type": "string", "maxLength": 80 },
+        "adminName": { "type": "string", "maxLength": 80 },
+        "dibuatTanggal": { "type": "string", "maxLength": 40 },
+        "driverSignName": { "type": "string", "maxLength": 80 },
+        "checklist": { "type": "object", "description": "36 item daily check list Boom Sprayer Cameco (0 = Penyimpangan, 1 = Normal)" },
+        "damageRows": { "type": "array", "description": "Maks 20 baris laporan kerusakan/perbaikan unit" },
+        "tindakanDiambil": { "type": "string", "maxLength": 600 },
+        "diperiksaKasieName": { "type": "string", "maxLength": 80 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "workspaceId", "ownerUid", "driverName", "unitCode", "shiftType", "tanggal", "activityTimes", "totalJam", "checklist", "damageRows", "createdAt", "updatedAt"]
     }
   },
   "firestore": {
@@ -317,6 +366,10 @@
     "/hmRecords/{hmId}": {
       "schema": { "$ref": "#/entities/HmRecord" },
       "description": "Catatan Input HM & Real HM harian per unit dan shift"
+    },
+    "/driverReports/{reportId}": {
+      "schema": { "$ref": "#/entities/DriverWorkReport" },
+      "description": "Surat Perintah & Laporan Hasil Kerja Driver beserta Daily Check List Boom Sprayer Cameco"
     }
   }
 }
