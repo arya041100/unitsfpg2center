@@ -152,7 +152,10 @@ export const Sidebar: React.FC<SidebarProps> = ({
             <div className="pt-0.5">
               <button
                 type="button"
-                onClick={() => setIsLaporanOpen((prev) => !prev)}
+                onClick={() => {
+                  setIsLaporanOpen(true);
+                  handleTabClick('laporan');
+                }}
                 className={`w-full flex items-center justify-between px-3 py-2.5 rounded-xl text-sm font-medium transition-all cursor-pointer ${
                   isLaporanSectionActive
                     ? 'bg-orange-50/70 text-orange-700 font-bold'

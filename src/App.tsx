@@ -589,24 +589,27 @@ export default function App() {
   };
 
   const handleUpdateRealisasi = (record: RealisasiRecord) => {
+    const activeFbUser = firebaseUser || auth.currentUser;
     setRealisasiList((prev) => prev.map((r) => (r.id === record.id ? record : r)));
-    if (firebaseUser) {
-      upsertRealisasiDoc(record, firebaseUser.uid).catch((e) =>
-        reportSyncFailure('pembaruan realisasi', e)
-      );
+    if (activeFbUser) {
+      upsertRealisasiDoc(record, activeFbUser.uid)
+        .then(() => setSyncError(null))
+        .catch((e) => reportSyncFailure('pembaruan realisasi', e));
     }
   };
 
   const handleDeleteRealisasi = (id: string) => {
+    const activeFbUser = firebaseUser || auth.currentUser;
     setRealisasiList((prev) => prev.filter((r) => r.id !== id));
-    if (firebaseUser) {
-      deleteRealisasiDoc(id).catch((e) =>
-        reportSyncFailure('penghapusan realisasi', e)
-      );
+    if (activeFbUser) {
+      deleteRealisasiDoc(id)
+        .then(() => setSyncError(null))
+        .catch((e) => reportSyncFailure('penghapusan realisasi', e));
     }
   };
 
   const handleSaveHmRecords = (records: HmRecord[]) => {
+    const activeFbUser = firebaseUser || auth.currentUser;
     setHmRecords((prev) => {
       const map = new Map(prev.map((item) => [item.id, item]));
       records.forEach((rec) => {
@@ -614,19 +617,20 @@ export default function App() {
       });
       return Array.from(map.values());
     });
-    if (firebaseUser) {
-      Promise.all(records.map((rec) => upsertHmRecordDoc(rec, firebaseUser.uid))).catch((e) =>
-        reportSyncFailure('data Input HM', e)
-      );
+    if (activeFbUser) {
+      Promise.all(records.map((rec) => upsertHmRecordDoc(rec, activeFbUser.uid)))
+        .then(() => setSyncError(null))
+        .catch((e) => reportSyncFailure('data Input HM', e));
     }
   };
 
   const handleDeleteHmRecord = (id: string) => {
+    const activeFbUser = firebaseUser || auth.currentUser;
     setHmRecords((prev) => prev.filter((h) => h.id !== id));
-    if (firebaseUser) {
-      deleteHmRecordDoc(id).catch((e) =>
-        reportSyncFailure('penghapusan data HM', e)
-      );
+    if (activeFbUser) {
+      deleteHmRecordDoc(id)
+        .then(() => setSyncError(null))
+        .catch((e) => reportSyncFailure('penghapusan data HM', e));
     }
   };
 
@@ -674,11 +678,12 @@ export default function App() {
       location: updatedMandor,
     };
 
+    const activeFbUser = firebaseUser || auth.currentUser;
     setUnits((prev) => prev.map((u) => (u.id === unitId ? updatedUnitObj : u)));
-    if (firebaseUser) {
-      upsertUnitDoc(updatedUnitObj, firebaseUser.uid).catch((e) =>
-        reportSyncFailure('operator unit', e)
-      );
+    if (activeFbUser) {
+      upsertUnitDoc(updatedUnitObj, activeFbUser.uid)
+        .then(() => setSyncError(null))
+        .catch((e) => reportSyncFailure('operator unit', e));
     }
 
     const roleLabel = operatorIndex === 1 ? 'Mandor' : 'Driver';
@@ -691,8 +696,8 @@ export default function App() {
       type: 'update',
     };
     setActivities((prev) => [newAct, ...prev.slice(0, 14)]);
-    if (firebaseUser) {
-      createActivityDoc(newAct, firebaseUser.uid).catch(() => {});
+    if (activeFbUser) {
+      createActivityDoc(newAct, activeFbUser.uid).catch(() => {});
     }
   };
 
@@ -700,12 +705,13 @@ export default function App() {
     const target = units.find((u) => u.id === unitId);
     if (!target) return;
     const updatedUnitObj: Unit = { ...target, personel: newPersonel };
+    const activeFbUser = firebaseUser || auth.currentUser;
 
     setUnits((prev) => prev.map((u) => (u.id === unitId ? updatedUnitObj : u)));
-    if (firebaseUser) {
-      upsertUnitDoc(updatedUnitObj, firebaseUser.uid).catch((e) =>
-        reportSyncFailure('personel unit', e)
-      );
+    if (activeFbUser) {
+      upsertUnitDoc(updatedUnitObj, activeFbUser.uid)
+        .then(() => setSyncError(null))
+        .catch((e) => reportSyncFailure('personel unit', e));
     }
 
     const newAct: InspectionActivity = {
@@ -717,8 +723,8 @@ export default function App() {
       type: 'update',
     };
     setActivities((prev) => [newAct, ...prev.slice(0, 14)]);
-    if (firebaseUser) {
-      createActivityDoc(newAct, firebaseUser.uid).catch(() => {});
+    if (activeFbUser) {
+      createActivityDoc(newAct, activeFbUser.uid).catch(() => {});
     }
   };
 
@@ -726,12 +732,13 @@ export default function App() {
     const target = units.find((u) => u.id === unitId);
     if (!target) return;
     const updatedUnitObj: Unit = { ...target, shift: newShift };
+    const activeFbUser = firebaseUser || auth.currentUser;
 
     setUnits((prev) => prev.map((u) => (u.id === unitId ? updatedUnitObj : u)));
-    if (firebaseUser) {
-      upsertUnitDoc(updatedUnitObj, firebaseUser.uid).catch((e) =>
-        reportSyncFailure('shift unit', e)
-      );
+    if (activeFbUser) {
+      upsertUnitDoc(updatedUnitObj, activeFbUser.uid)
+        .then(() => setSyncError(null))
+        .catch((e) => reportSyncFailure('shift unit', e));
     }
 
     const newAct: InspectionActivity = {
@@ -743,19 +750,20 @@ export default function App() {
       type: 'update',
     };
     setActivities((prev) => [newAct, ...prev.slice(0, 14)]);
-    if (firebaseUser) {
-      createActivityDoc(newAct, firebaseUser.uid).catch(() => {});
+    if (activeFbUser) {
+      createActivityDoc(newAct, activeFbUser.uid).catch(() => {});
     }
   };
 
   const handleUpdateUnit = (updatedUnit: Unit) => {
+    const activeFbUser = firebaseUser || auth.currentUser;
     setUnits((prev) =>
       prev.map((u) => (u.id === updatedUnit.id ? updatedUnit : u))
     );
-    if (firebaseUser) {
-      upsertUnitDoc(updatedUnit, firebaseUser.uid).catch((e) =>
-        reportSyncFailure('pembaruan unit', e)
-      );
+    if (activeFbUser) {
+      upsertUnitDoc(updatedUnit, activeFbUser.uid)
+        .then(() => setSyncError(null))
+        .catch((e) => reportSyncFailure('pembaruan unit', e));
     }
   };
 
@@ -772,9 +780,9 @@ export default function App() {
     };
     setActivities((prev) => [newAct, ...prev]);
     if (activeFbUser) {
-      upsertUnitDoc(newUnit, activeFbUser.uid, true).catch((e) =>
-        reportSyncFailure('unit baru', e)
-      );
+      upsertUnitDoc(newUnit, activeFbUser.uid, true)
+        .then(() => setSyncError(null))
+        .catch((e) => reportSyncFailure('unit baru', e));
       createActivityDoc(newAct, activeFbUser.uid).catch(() => {});
     }
   };
@@ -807,9 +815,9 @@ export default function App() {
     const activeFbUser = firebaseUser || auth.currentUser;
     setDamageReports((prev) => [report, ...prev]);
     if (activeFbUser) {
-      upsertDamageReportDoc(report, activeFbUser.uid, true).catch((e) =>
-        reportSyncFailure('laporan kerusakan', e)
-      );
+      upsertDamageReportDoc(report, activeFbUser.uid, true)
+        .then(() => setSyncError(null))
+        .catch((e) => reportSyncFailure('laporan kerusakan', e));
     }
 
     const targetUnit = units.find((u) => u.code === report.unitCode);
@@ -827,10 +835,10 @@ export default function App() {
           report.images && report.images.length > 0 ? report.images : targetUnit.damageImages,
       };
       setUnits((prev) => prev.map((u) => (u.id === targetUnit.id ? updatedUnitObj : u)));
-      if (firebaseUser) {
-        upsertUnitDoc(updatedUnitObj, firebaseUser.uid).catch((e) =>
-          reportSyncFailure('status unit kerusakan', e)
-        );
+      if (activeFbUser) {
+        upsertUnitDoc(updatedUnitObj, activeFbUser.uid)
+          .then(() => setSyncError(null))
+          .catch((e) => reportSyncFailure('status unit kerusakan', e));
       }
     }
 
@@ -843,8 +851,8 @@ export default function App() {
       type: 'warning',
     };
     setActivities((prev) => [newAct, ...prev.slice(0, 14)]);
-    if (firebaseUser) {
-      createActivityDoc(newAct, firebaseUser.uid).catch(() => {});
+    if (activeFbUser) {
+      createActivityDoc(newAct, activeFbUser.uid).catch(() => {});
     }
   };
 
@@ -855,6 +863,7 @@ export default function App() {
   ) => {
     const targetReport = damageReports.find((r) => r.id === reportId);
     if (!targetReport) return;
+    const activeFbUser = firebaseUser || auth.currentUser;
 
     const updatedReportObj: DamageReport = {
       ...targetReport,
@@ -863,10 +872,10 @@ export default function App() {
     };
     setDamageReports((prev) => prev.map((r) => (r.id === reportId ? updatedReportObj : r)));
 
-    if (firebaseUser) {
-      upsertDamageReportDoc(updatedReportObj, firebaseUser.uid).catch((e) =>
-        reportSyncFailure('status kerusakan', e)
-      );
+    if (activeFbUser) {
+      upsertDamageReportDoc(updatedReportObj, activeFbUser.uid)
+        .then(() => setSyncError(null))
+        .catch((e) => reportSyncFailure('status kerusakan', e));
     }
 
     if (newStatus === 'Selesai Diperbaiki' && targetReport.unitCode) {
@@ -879,21 +888,22 @@ export default function App() {
           notes: 'Perbaikan teknis selesai. Unit siap beroperasi kembali.',
         };
         setUnits((prev) => prev.map((u) => (u.id === targetUnit.id ? recoveredUnit : u)));
-        if (firebaseUser) {
-          upsertUnitDoc(recoveredUnit, firebaseUser.uid).catch((e) =>
-            reportSyncFailure('pemulihan status unit', e)
-          );
+        if (activeFbUser) {
+          upsertUnitDoc(recoveredUnit, activeFbUser.uid)
+            .then(() => setSyncError(null))
+            .catch((e) => reportSyncFailure('pemulihan status unit', e));
         }
       }
     }
   };
 
   const handleDeleteDamageReport = (reportId: string) => {
+    const activeFbUser = firebaseUser || auth.currentUser;
     setDamageReports((prev) => prev.filter((r) => r.id !== reportId));
-    if (firebaseUser) {
-      deleteDamageReportDoc(reportId).catch((e) =>
-        reportSyncFailure('penghapusan laporan kerusakan', e)
-      );
+    if (activeFbUser) {
+      deleteDamageReportDoc(reportId)
+        .then(() => setSyncError(null))
+        .catch((e) => reportSyncFailure('penghapusan laporan kerusakan', e));
     }
   };
 
